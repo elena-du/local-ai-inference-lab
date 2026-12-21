@@ -22,7 +22,7 @@ By the end of this lesson, you should be able to:
 This lesson does not run a model yet. Its goal is to establish an accurate
 baseline before later lessons make execution claims.
 
-## Before you begin
+## Step 0: Prepare your PowerShell environment
 
 Open PowerShell in the repository root. If you already created and installed the
 lab's virtual environment, activate it:

@@ -24,28 +24,6 @@ By the end of this lesson, you should be able to:
 This lesson inspects configuration templates. It does not download or run a
 model.
 
-## Before you begin
-
-Open PowerShell in the repository root and activate the environment used in the
-previous lessons:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-Confirm that the lab is available:
-
-```powershell
-python -m local_ai_lab --help
-```
-
-If Python reports `No module named local_ai_lab`, verify that the active Python
-path ends with `.venv\Scripts\python.exe`:
-
-```powershell
-python -c "import sys; print(sys.executable)"
-```
-
 ## Four terms that should not be confused
 
 Imagine a publisher preparing a cookbook:
@@ -648,6 +626,28 @@ accelerator.
 The table describes expected compatibility, not execution readiness. The
 runtime must still be installed, the artifact must exist, and any requested EP
 must support the graph.
+
+## Step 0: Prepare your PowerShell environment
+
+Open PowerShell in the repository root and activate the environment used in the
+previous lessons:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Confirm that the lab is available:
+
+```powershell
+python -m local_ai_lab --help
+```
+
+If Python reports `No module named local_ai_lab`, verify that the active Python
+path ends with `.venv\Scripts\python.exe`:
+
+```powershell
+python -c "import sys; print(sys.executable)"
+```
 
 ## Step 1: List the model configurations
 

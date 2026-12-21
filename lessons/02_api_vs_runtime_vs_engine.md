@@ -29,30 +29,6 @@ This lesson describes three inference paths, but it does not run a model.
 `READY` or `UNAVAILABLE` reports installation readiness only, not proof of model
 execution.
 
-## Before you begin
-
-Open PowerShell in the repository root and activate the environment you used in
-Lesson 1:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-Confirm that the lab is available:
-
-```powershell
-python -m local_ai_lab --help
-```
-
-If Python reports `No module named local_ai_lab`, verify the active Python:
-
-```powershell
-python -c "import sys; print(sys.executable)"
-```
-
-The path should end with `.venv\Scripts\python.exe`. Return to the first-time
-setup in Lesson 1 only if this environment has not been installed.
-
 ## Factory analogy
 
 Imagine a factory that receives an order for a **red toy car**. It uses a toy-car
@@ -121,11 +97,8 @@ actually performed the work.
 
 ## How to read `explain`
 
-The command format is:
-
-```powershell
-python -m local_ai_lab explain <inference-path>
-```
+The `explain` command describes an inference path. In Step 1, you'll try it
+with a high-level API.
 
 Each result has five important sections:
 
@@ -143,6 +116,30 @@ an architecture does not prove which device executed a real model.
 
 The diagram also lists the model artifact to show its format and owner; the
 runtime loads that artifact before execution.
+
+## Step 0: Prepare your PowerShell environment
+
+Open PowerShell in the repository root and activate the environment you used in
+Lesson 1:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Confirm that the lab is available:
+
+```powershell
+python -m local_ai_lab --help
+```
+
+If Python reports `No module named local_ai_lab`, verify the active Python:
+
+```powershell
+python -c "import sys; print(sys.executable)"
+```
+
+The path should end with `.venv\Scripts\python.exe`. Return to the first-time
+setup in Lesson 1 only if this environment has not been installed.
 
 ## Step 1: Inspect a high-level API
 

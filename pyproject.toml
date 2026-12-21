@@ -26,6 +26,7 @@ winml = [
   "wasdk-Microsoft.Windows.AI.MachineLearning[all]>=2.3,<3",
   "wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap>=2.3,<3",
 ]
+qnn = ["onnxruntime-qnn>=2,<3"]
 dev = ["pytest>=8,<10"]
 
 [project.scripts]

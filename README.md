@@ -20,6 +20,13 @@ MODEL REPRESENTATION / COMPILED ARTIFACT
 
 This repository is an interactive course and evidence-first benchmark harness for Windows local inference and cloud inference. Real systems may collapse layers, but an API, a runtime, an execution provider, a model file, and an NPU are not interchangeable concepts.
 
+## How to work through the lessons
+
+Start with [Lesson 1](./lessons/01_what_is_inference.md) and read each lesson's
+concepts and examples first. In hands-on lessons, **Step 0** is your cue to
+open PowerShell and prepare the environment. From **Step 1** onward, run one
+command at a time and compare your results with the lesson's examples.
+
 ## Start here
 
 Install a native Python 3.11-3.13 build. Windows ML does not support Microsoft Store Python. On ARM64, use an ARM64 Python distribution.
@@ -102,7 +109,17 @@ py -3.12 -m venv .venv-winml
 py -3.12 -m venv .venv-foundry
 .\.venv-foundry\Scripts\python.exe -m pip install -e ".[foundry]"
 .\.venv-foundry\Scripts\python.exe -m local_ai_lab doctor
+
+# QNN EP (Windows ARM64 Snapdragon devices only; real Hexagon NPU/Adreno GPU)
+py -3.12 -m venv .venv-qnn
+.\.venv-qnn\Scripts\python.exe -m pip install -e ".[qnn]"
 ```
+
+`onnxruntime-qnn` ships as a plugin execution provider: it is not statically
+linked into `onnxruntime`, so it must be registered at runtime with
+`onnxruntime.register_execution_provider_library()` and targeted through a
+discovered `OrtEpDevice`, not a provider name string. See lesson 05 for the
+hands-on walkthrough and the `qnn_placement.py` script.
 
 An installed Foundry SDK provides model lifecycle management, but this lab's benchmark adapter also requires its OpenAI-compatible endpoint:
 
