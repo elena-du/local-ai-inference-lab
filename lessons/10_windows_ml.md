@@ -1,6 +1,38 @@
-# 09 - Windows ML
+# 10 - Windows ML
 
-Lesson 8 called `download_and_register_eps()` and three execution providers
+> **Builds on:** Lessons [6](06_execution_providers.md), [7](07_windows_ai_apis.md), [8](08_foundry_local.md) · **You need:** `.venv-winml` · **Time:** about 40 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class RT,EP here
+    class APP,API,HW,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. Which phase does TTFT mostly measure?  
+   *Prefill.*
+2. What does the KV cache trade?  
+   *Memory for compute: it stores keys and values so decode does not recompute them.*
+3. Why does the NPU variant ship separate prefill and decode graphs?  
+   *The NPU needs static shapes, and the two phases have different shapes.*
+
+</details>
+
+[Lesson 8](08_foundry_local.md) called `download_and_register_eps()` and three execution providers
 appeared. This lesson opens that box.
 
 **Windows ML** is Microsoft's Windows-supported distribution of ONNX Runtime,
@@ -24,7 +56,7 @@ By the end of this lesson, you should be able to:
 3. walk an EP through discover, ready, register, list devices, and run;
 4. explain why readiness must be ensured in every process;
 5. target an EP by **device** rather than by provider name;
-6. qualify a device with CPU fallback disabled, as in Lesson 5; and
+6. qualify a device with CPU fallback disabled, as in [Lesson 6](06_execution_providers.md); and
 7. record a native provider crash and the version facts needed to explain it.
 
 This lesson uses the sample models bundled with `onnxruntime`. No model is
@@ -65,7 +97,7 @@ flowchart TB
     class QNN,WGPU,OV,VAI,NV ep
 ```
 
-| | Direct ORT (Lesson 5) | Windows ML |
+| | Direct ORT ([Lesson 6](06_execution_providers.md)) | Windows ML |
 |---|---|---|
 | ORT build | You install a wheel | Windows-supported build; optionally shared by all apps |
 | CPU EP | Included | Included |
@@ -75,7 +107,7 @@ flowchart TB
 | Tokenizer, token loop | You, or ORT GenAI | You, or ORT GenAI |
 
 Windows ML is **not** a model catalog and **not** a token loop. Foundry Local
-(Lesson 8) adds those on top of it.
+([Lesson 8](08_foundry_local.md)) adds those on top of it.
 
 Downloaded EPs need Windows 11 24H2 (build 26100) or later and a compatible
 driver. Each EP documents its own hardware list.
@@ -109,11 +141,11 @@ flowchart LR
 | Run | `options.add_provider_for_devices([device], {})` + session | Did the graph run? | Output, profile, or failure |
 
 Stages 1-3 are the same check → prepare → use pattern as Windows AI APIs
-(Lesson 7). Stages 4-5 are Lesson 5's evidence chain.
+([Lesson 7](07_windows_ai_apis.md)). Stages 4-5 are [Lesson 6](06_execution_providers.md)'s evidence chain.
 
 ### Target a device, not a name
 
-Plugin EPs (Lesson 5's QNN) are selected through a discovered device:
+Plugin EPs ([Lesson 6](06_execution_providers.md)'s QNN) are selected through a discovered device:
 
 ```python
 devices = [d for d in ort.get_ep_devices() if str(d.device.type).endswith("NPU")]
@@ -166,7 +198,7 @@ READY onnx-runtime: ONNX Runtime is importable.
 - Neither list shows QNN. Downloaded EPs appear only after Steps 2-4.
 - `.venv-winml` also prints `Init provider bridge failed` once at startup. ORT
   logs this when an optional shared library is missing; it does not stop CPU
-  or DirectML (Lesson 5, Troubleshooting).
+  or DirectML ([Lesson 6](06_execution_providers.md), Troubleshooting).
 
 ## Step 2: Discover
 
@@ -177,7 +209,7 @@ With no options, it stops after discovery and listing devices:
 .\.venv-winml\Scripts\python.exe .\lessons\scripts\winml_providers.py
 ```
 
-Recorded on the Snapdragon X2 Elite reference machine:
+**Recorded** on the Snapdragon X2 Elite reference machine:
 
 ```text
 ONNX Runtime version : 1.25.2
@@ -214,7 +246,7 @@ Interpret it:
 .\.venv-winml\Scripts\python.exe .\lessons\scripts\winml_providers.py --ensure-ready
 ```
 
-Recorded:
+**Recorded**:
 
 ```text
 1. DISCOVER - Windows ML catalog for this machine:
@@ -252,7 +284,7 @@ installed, this is fast; when it is missing, it can download.
 
 ## Step 4: Run on each device
 
-Run `sigmoid` on the DirectML GPU with CPU fallback disabled, as in Lesson 5:
+Run `sigmoid` on the DirectML GPU with CPU fallback disabled, as in [Lesson 6](06_execution_providers.md):
 
 ```powershell
 .\.venv-winml\Scripts\python.exe .\lessons\scripts\winml_providers.py --ensure-ready --run GPU --disable-cpu-fallback
@@ -266,7 +298,7 @@ Run `sigmoid` on the DirectML GPU with CPU fallback disabled, as in Lesson 5:
 ```
 
 The session was created with CPU fallback disabled, so DirectML claimed every
-node. This is the same proof as Lesson 5, Step 5, now reached through Windows
+node. This is the same proof as [Lesson 6](06_execution_providers.md), Step 5, now reached through Windows
 ML's device API.
 
 Now the same check with `logreg_iris`, whose `ai.onnx.ml` operators no GPU EP
@@ -282,7 +314,7 @@ supports:
    SESSION CREATION FAILED: [ONNXRuntimeError] : 1 : FAIL : This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user.
 ```
 
-Same result as Lesson 5: an honest failure instead of a silent CPU run.
+Same result as [Lesson 6](06_execution_providers.md): an honest failure instead of a silent CPU run.
 
 Finally, the NPU:
 
@@ -317,10 +349,12 @@ silently.
 | Graph executed | **No** | Session creation crashed (`0xC0000005`; faulthandler: stack overflow) |
 
 Four stages passed. The fifth, the only one that proves execution, failed.
-Lesson 8 hit the same crash when Foundry Local loaded its QNN NPU model, and
+[Lesson 8](08_foundry_local.md) hit the same crash when Foundry Local loaded its QNN NPU model, and
 both use the same Windows ML QNN EP package.
 
 ### Narrow it down with versions
+
+> **Last verified:** 2026-12-23. Tracked in [FACTS](FACTS.md) as F6 and F7; see [CURRENT_STATE](CURRENT_STATE.md) for changes.
 
 ```powershell
 Get-AppxPackage | Where-Object Name -Match 'QNN' | Select-Object Name, Version
@@ -336,8 +370,8 @@ MicrosoftCorporationII.WinML.Qualcomm.QNN.EP.2   2.2510.57.0
 
 | Path | ORT | QNN EP | NPU `sigmoid` with fallback disabled |
 |---|---|---|---|
-| Lesson 5: `onnxruntime-qnn` wheel | 1.32.0 | 2.9.0 (pip) | **Succeeded** |
-| Lesson 9: Windows ML | 1.25.2 | 2.2510.57.0 (catalog) | **Crashed** |
+| [Lesson 6](06_execution_providers.md): `onnxruntime-qnn` wheel | 1.32.0 | 2.9.0 (pip) | **Succeeded** |
+| [Lesson 10](10_windows_ml.md): Windows ML | 1.25.2 | 2.2510.57.0 (catalog) | **Crashed** |
 
 The NPU, driver, and model were the same. What differed was the ORT build and
 the QNN EP package. One more fact from Microsoft Learn: the Windows ML QNN EP
@@ -363,7 +397,7 @@ Predict each result before running it:
 3. You run Step 4's GPU command **without** `--disable-cpu-fallback` on
    `logreg_iris`. Does session creation succeed?
 
-Recorded answers:
+**Recorded** answers:
 
 1. **`No registered device of type NPU.`** Readiness and registration are per
    process; without them, ORT cannot see the NPU.
@@ -372,7 +406,7 @@ Recorded answers:
    the QNN GPU device. To target the QNN GPU, filter by `ep_name` as well as
    device type.
 3. **It succeeds,** and every node runs on the CPU: **registered but idle**,
-   Lesson 5's second silent-fallback shape.
+   [Lesson 6](06_execution_providers.md)'s second silent-fallback shape.
 
 ## Common mistakes
 
@@ -396,7 +430,7 @@ One machine can list several GPU devices from different EPs. Record
 
 ### "The provider crashed, so the NPU does not work"
 
-Step 4 shows a crash with one EP package. Lesson 5 ran the same NPU with
+Step 4 shows a crash with one EP package. [Lesson 6](06_execution_providers.md) ran the same NPU with
 another. Record versions before concluding.
 
 ## Troubleshooting
@@ -422,11 +456,11 @@ build (24H2 or later), and the device driver.
 ### The script ends with `PROCESS CRASHED`
 
 The provider crashed natively. Record the output of Step 4's version commands
-and try the same model through Lesson 5's `.venv-qnn` path.
+and try the same model through [Lesson 6](06_execution_providers.md)'s `.venv-qnn` path.
 
 ## Completion check
 
-You are ready for Lesson 10 when all of the following are true:
+You are ready for [Lesson 11](11_onnx_runtime.md) when all of the following are true:
 
 - you can explain what Windows ML adds to ORT and what it leaves to you;
 - you can name the five lifecycle stages and the API for each;
@@ -444,8 +478,9 @@ Expected conclusion:
 > availability, not execution; only a successful run with fallback disabled, or
 > a profile, shows where the graph ran.
 
-Lesson 10 stays in ONNX Runtime and looks inside the session itself: graph
+[Lesson 11](11_onnx_runtime.md) stays in ONNX Runtime and looks inside the session itself: graph
 optimization, threading, and the cost of each stage of a run.
 
 > Windows ML has since added a second, experimental engine (CGC) and new API
-> layers. Lesson 13 maps them and when to use each.
+> layers. The [December 2026 update note](updates/2026-12_windows-ml-cgc.md) maps them, and
+> [CURRENT_STATE](CURRENT_STATE.md) says when to use each.

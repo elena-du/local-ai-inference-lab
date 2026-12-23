@@ -1,13 +1,51 @@
 # 04 - CPU, GPU, and NPU
 
+> **Builds on:** Lessons [1](01_what_is_inference.md), [3](03_model_formats.md) · **You need:** nothing; conceptual · **Time:** about 40 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class HW here
+    class APP,API,RT,EP,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. What is the difference between a model family and a model artifact?  
+   *A family is the named model line; an artifact is one exact set of files.*
+2. Which runtime consumes a GGUF file?  
+   *llama.cpp.*
+3. Does an ONNX file guarantee that a model runs on an NPU?  
+   *No. The NPU's EP must support its operators, shapes, and data types.*
+
+</details>
+
 CPU, GPU, and NPU describe different kinds of processors. Each can execute
 model computations, but they differ in flexibility, parallelism, supported data
-types, memory behavior, power use, and software requirements.
+types, power use, and software requirements.
 
 No device type is automatically best for every model. The useful question is:
 
 > Which device can execute this model and workload correctly, with the required
-> latency, throughput, memory use, and power consumption?
+> latency, throughput, and power consumption?
+
+The key idea of this lesson is:
+
+> Processors are specialized for different **shapes of work**. A GPU or NPU wins
+> only when the work is parallel enough, uses supported operations and number
+> formats, and outweighs the cost of handing it over.
 
 ## Goals
 
@@ -16,18 +54,14 @@ By the end of this lesson, you should be able to:
 1. describe the main architectural strengths of CPUs, GPUs, and NPUs;
 2. explain why GPUs and NPUs can support the same operation names but different
    operation variants;
-3. explain how parallelism, batching, and workload shape affect device fit;
-4. distinguish dedicated, shared, managed, and coherent memory arrangements;
-5. explain how memory movement, precision, and operator support
-   affect device selection;
-6. explain latency, throughput, utilization, power, and TOPS without treating
-   them as interchangeable;
-7. predict how fallback, page migration, and throttling can affect performance;
-   and
-8. form a justified starting-device hypothesis for a described workload.
+3. explain how parallelism, batching, and tensor shapes affect device fit;
+4. explain how numeric precision affects speed and results; and
+5. explain latency, throughput, utilization, power, and TOPS without treating
+   them as interchangeable.
 
-This is a conceptual lesson. It requires no command, model download, or
-machine-specific hardware. The exercise uses only information presented below.
+This is a conceptual lesson. It requires no command or model download.
+[Lesson 5](05_memory_and_data_movement.md) adds memory and data movement, then combines both lessons in one
+device-selection exercise.
 
 ## The three device types
 
@@ -302,7 +336,8 @@ questions are:
 - whether those costs improved or harmed the complete request; and
 - whether the result still met correctness requirements.
 
-Lesson 5 examines execution providers and graph partitioning in detail.
+[Lesson 5](05_memory_and_data_movement.md) explains the transfers between processors, and
+[Lesson 6](06_execution_providers.md) shows how a runtime decides which processor gets each operation.
 
 ## Parallelism and workload shape
 
@@ -363,276 +398,6 @@ Record important shapes when comparing devices:
 - context length; and
 - generated token count.
 
-## Memory and data movement
-
-Model execution reads weights and intermediate tensors. Those values must be
-available in memory accessible to the selected processor.
-
-```mermaid
-flowchart LR
-    STORAGE["Model files on storage"]
-    HOST["System memory"]
-    DEVICE["Accelerator-accessible memory"]
-    COMPUTE["GPU or NPU computation"]
-    RESULT["Output tensors"]
-
-    STORAGE -->|"model load"| HOST
-    HOST -->|"copy, map, or shared access"| DEVICE
-    DEVICE --> COMPUTE
-    COMPUTE --> RESULT
-    RESULT -->|"copy or shared access"| HOST
-```
-
-Depending on the platform, CPU and accelerator memory may be physically
-separate, shared, or exposed through a unified memory architecture. Even with
-shared physical memory, synchronization, layout conversion, and cache movement
-can have a cost.
-
-### Four memory terms that are easy to confuse
-
-| Term | Physical arrangement | What software must manage |
-|---|---|---|
-| **System memory** | RAM primarily used by the CPU and operating system | Allocation, caching, and access by processes |
-| **Dedicated GPU memory (VRAM)** | Separate memory physically attached to a discrete GPU | Transfers or mappings between system RAM and VRAM |
-| **Physically shared or unified memory** | CPU and integrated accelerators use the same physical memory pool | Device-visible allocations, synchronization, caches, and layouts |
-| **Managed or virtual unified memory** | One address-space abstraction can span physically separate memories | The driver/runtime migrates or maps data to the processor that needs it |
-
-These terms describe different properties. A shared address space does not
-necessarily mean shared physical memory, and shared physical memory does not
-mean that every processor can access every allocation without coordination.
-
-### Discrete GPU memory
-
-Most discrete GPUs, including typical NVIDIA GeForce and RTX add-in GPUs, have
-their own VRAM:
-
-```mermaid
-flowchart LR
-    CPU["CPU"]
-    RAM["System RAM"]
-    LINK["PCIe or platform interconnect"]
-    VRAM["Dedicated GPU memory<br/>VRAM"]
-    GPU["Discrete GPU"]
-
-    CPU <--> RAM
-    RAM <-->|"copy or mapped transfer"| LINK
-    LINK <--> VRAM
-    VRAM <--> GPU
-```
-
-Keeping weights and intermediate tensors in VRAM avoids repeated transfers.
-When a model does not fit, software may move data between RAM and VRAM, reduce
-the model or batch size, or place some work on the CPU. Those choices can have a
-large performance cost.
-
-### Integrated GPU and NPU memory
-
-Integrated GPUs and NPUs commonly share the system's physical memory pool with
-the CPU:
-
-```mermaid
-flowchart TB
-    MEMORY["Shared physical system memory"]
-    CPU["CPU caches and cores"]
-    GPU["Integrated GPU caches<br/>and compute units"]
-    NPU["NPU on-chip buffers<br/>and compute units"]
-
-    MEMORY <--> CPU
-    MEMORY <--> GPU
-    MEMORY <--> NPU
-```
-
-This can avoid a full copy into separate VRAM, but it is not zero-cost. The CPU,
-GPU, and NPU can have different caches, tensor layouts, alignment requirements,
-and synchronization rules. They also compete for memory capacity and bandwidth.
-
-The exact architecture varies by product. Do not assume that every NPU shares
-memory in the same way or that it can directly consume any CPU allocation.
-
-### What NVIDIA "Unified Memory" means
-
-NVIDIA systems use several memory arrangements. They are not simply three
-generations in which each new arrangement replaces the previous one. Modern
-discrete GPUs still use dedicated VRAM, and CUDA Unified Memory is a software
-model that can operate on top of physically separate memory.
-
-#### 1. Discrete GPU with explicit memory placement
-
-Examples include desktop GeForce RTX cards such as the RTX 5090 and PCIe
-data-center GPUs such as the H100 PCIe.
-
-The CPU uses system RAM, while the GPU uses physically separate VRAM.
-Applications or runtime libraries allocate GPU memory and explicitly transfer
-the required weights and tensors.
-
-```mermaid
-flowchart LR
-    RAM1["System RAM"]
-    COPY1["Explicit transfer<br/>over PCIe or interconnect"]
-    VRAM1["Dedicated GPU VRAM"]
-    GPU1["Discrete GPU"]
-
-    RAM1 --> COPY1 --> VRAM1 --> GPU1
-```
-
-Effects:
-
-- **Latency:** an initial or repeated transfer adds latency, but planned copies
-  are relatively predictable and can sometimes overlap with computation.
-- **Capacity:** the active model data normally needs to fit in VRAM unless the
-  application deliberately offloads or streams data.
-- **Throughput:** keeping active tensors in VRAM avoids repeated transfers and
-  helps the GPU sustain work. Insufficient VRAM can force offloading or smaller
-  batches, reducing total work completed per second.
-
-#### 2. CUDA Unified Memory over separate RAM and VRAM
-
-CUDA-capable discrete GPUs can use **CUDA Unified Memory**, also called managed
-memory. CPU and GPU code use one managed allocation and a unified virtual
-address space, while system RAM and GPU VRAM remain physically separate. The
-CUDA driver maps, prefetches, or migrates memory pages to the processor that
-needs them.
-
-The same discrete hardware can therefore use explicit placement or the Unified
-Memory programming model. Examples include supported GeForce RTX and NVIDIA
-data-center GPUs; exact features and behavior depend on the GPU, driver,
-operating system, and interconnect.
-
-```mermaid
-flowchart LR
-    PROGRAM["One managed allocation<br/>one programming view"]
-    DRIVER["CUDA driver<br/>mapping and migration"]
-    RAM["Physical system RAM"]
-    VRAM["Physical GPU VRAM"]
-
-    PROGRAM --> DRIVER
-    DRIVER <--> RAM
-    DRIVER <--> VRAM
-```
-
-Effects:
-
-- **Latency:** first access to a page can trigger migration or a page fault,
-  making latency less predictable. Prefetching and access hints can reduce this
-  cost.
-- **Capacity:** managed allocations can make data sets larger than VRAM easier
-  to program, but repeatedly moving active pages between RAM and VRAM can make
-  inference much slower.
-- **Throughput:** managed memory can perform well while active pages remain near
-  the GPU. Frequent migration or eviction consumes interconnect bandwidth,
-  reduces work completed per second, and can increase tail latency.
-
-Unified Memory improves programmability and can simplify data access. It does
-not remove the physical transfer cost on a typical discrete GPU.
-
-#### 3. Tightly coupled CPU-GPU memory
-
-Some NVIDIA systems connect CPU and GPU memory much more closely. Two important
-designs still need to be distinguished:
-
-- **One shared physical memory pool:** NVIDIA Jetson systems, such as Jetson AGX
-  Orin, use system-on-chip designs where CPU and integrated GPU share physical
-  DRAM. NVIDIA DGX Spark with the GB10 Superchip is another example marketed
-  with coherent unified system memory.
-- **Coherent access across distinct memory pools:** NVIDIA Grace Hopper systems
-  combine Grace CPU LPDDR memory and Hopper GPU HBM. The pools remain
-  physically distinct, but a coherent high-bandwidth NVLink-C2C connection
-  allows each processor to access the other's memory through one address space.
-
-```mermaid
-flowchart TB
-    subgraph SHARED["Shared physical pool — Jetson AGX Orin / DGX Spark"]
-        MEMORY1["Shared system memory"]
-        CPU1["CPU"]
-        GPU2["Integrated GPU"]
-        MEMORY1 <--> CPU1
-        MEMORY1 <--> GPU2
-    end
-
-    subgraph COHERENT["Coherent distinct pools — Grace Hopper"]
-        CPUMEM["CPU LPDDR memory"]
-        LINK2["Coherent NVLink-C2C"]
-        GPUMEM["GPU HBM"]
-        CPU2["Grace CPU"]
-        GPU3["Hopper GPU"]
-        CPU2 <--> CPUMEM
-        CPUMEM <--> LINK2 <--> GPUMEM
-        GPUMEM <--> GPU3
-    end
-```
-
-Effects:
-
-- **Latency:** avoiding a bulk PCIe copy can reduce transfer overhead. Accessing
-  memory attached to the other processor can still be slower than using local
-  cache or local high-bandwidth memory.
-- **Capacity:** a larger CPU-GPU-visible memory space can accommodate larger
-  models, longer contexts, or more resident model data.
-- **Throughput:** reduced copy overhead and a larger visible memory space can
-  keep the processors supplied with work. Throughput is still limited by local
-  and remote memory bandwidth, cache behavior, compute, and runtime scheduling.
-- **Placement still matters:** shared or coherent access does not make every
-  memory location equally fast. Runtimes can still improve performance by
-  placing frequently used tensors near the processor that consumes them.
-
-More available memory can permit larger batches or more **concurrent** requests,
-which may increase throughput. Once compute or memory bandwidth is saturated,
-additional concurrency mainly increases queueing, contention, and latency.
-
-On Windows, Task Manager's **Shared GPU memory** usually means system RAM that
-Windows can make available to the GPU. It is not the same term as CUDA Unified
-Memory, and it does not turn a discrete GPU's VRAM and system RAM into one
-physical memory pool.
-
-```mermaid
-flowchart LR
-    subgraph HOST["Computer"]
-        direction TB
-        RAM["Physical system RAM"]
-        CPUUSE["Used by CPU and applications"]
-        SHARE["Portion Windows can make<br/>available to the GPU<br/>Task Manager: Shared GPU memory"]
-        RAM --> CPUUSE
-        RAM --> SHARE
-    end
-
-    LINK["PCIe or platform interconnect"]
-
-    subgraph CARD["Discrete graphics card"]
-        direction TB
-        VRAM["Physical dedicated VRAM<br/>Task Manager: Dedicated GPU memory"]
-        GPU["GPU"]
-        VRAM <--> GPU
-    end
-
-    SHARE <-->|"GPU accesses system RAM<br/>across the interconnect"| LINK
-    LINK <--> GPU
-
-    classDef system fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:2px
-    classDef shared fill:#fef3c7,stroke:#d97706,color:#451a03,stroke-width:2px
-    classDef dedicated fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px
-    class RAM,CPUUSE system
-    class SHARE shared
-    class VRAM,GPU dedicated
-```
-
-The yellow box remains part of physical system RAM. Windows reports it as
-**shared GPU memory** because the GPU can use it when needed. The green VRAM box
-is separate memory physically attached to the graphics card. Accessing shared
-GPU memory can be slower than accessing local VRAM because data travels across
-the interconnect and competes with other system-memory traffic.
-
-Important memory considerations include:
-
-- whether model weights fit in available memory;
-- memory bandwidth while reading weights;
-- intermediate activation size;
-- KV-cache growth during text generation;
-- copies between providers or devices;
-- tensor layout and data-type conversion; and
-- memory used by concurrent requests.
-
-An accelerator's compute capacity cannot help while it is waiting for data.
-
 ## Precision and quantization
 
 Processors support different numeric formats and accelerate them differently.
@@ -657,67 +422,8 @@ does not guarantee better performance. The runtime still needs compatible
 kernels, and conversions or fallback can erase the expected benefit.
 
 Precision can also change numerical results. Performance comparisons should
-record the exact representation and verify output correctness.
-
-## Operator support, graph partitioning, and fallback
-
-A model graph contains operations. A runtime asks a provider which operations
-it supports under the model's shapes, data types, and options.
-
-```mermaid
-flowchart LR
-    GRAPH["Model graph"]
-    N1["Supported op"]
-    N2["Supported op"]
-    N3["Unsupported op"]
-    N4["Supported op"]
-    ACCEL1["Accelerator partition"]
-    CPU["CPU fallback partition"]
-    ACCEL2["Accelerator partition"]
-
-    GRAPH --> N1 --> N2 --> N3 --> N4
-    N1 --> ACCEL1
-    N2 --> ACCEL1
-    N3 --> CPU
-    N4 --> ACCEL2
-```
-
-Fallback can preserve correctness and make more models runnable. It can also add
-transfers and synchronization that reduce performance.
-
-For normal application use, fallback may be acceptable. For device
-qualification, silent fallback can invalidate a claim such as "the whole model
-ran on the NPU." In that case, disable fallback when supported and inspect a
-per-operation profile.
-
-## Drivers, providers, and the software chain
-
-Physical hardware needs a complete software path:
-
-```mermaid
-flowchart LR
-    APP["Application"]
-    RUNTIME["Runtime or engine"]
-    EP["Execution provider or backend"]
-    DRIVER["Driver and device runtime"]
-    DEVICE["CPU, GPU, or NPU"]
-
-    APP --> RUNTIME --> EP --> DRIVER --> DEVICE
-```
-
-A missing or incompatible layer can prevent acceleration even when Windows
-detects the device.
-
-| Observation | What it establishes |
-|---|---|
-| Windows lists the device | The OS reports a present device |
-| Driver status is `OK` | Windows reports that the device/driver is functioning |
-| Runtime lists an EP | The installed runtime exposes that provider |
-| Session lists the requested EP | The model session initialized with that provider |
-| Profile maps operations to the EP | Specific graph operations executed through that provider |
-| Device telemetry changes during the run | The device was active during the measured interval |
-
-No single row establishes every other row.
+record the exact representation and verify output correctness. The
+[quantization reference](reference_quantization.md) collects every format used in this course.
 
 ## Performance terms
 
@@ -781,125 +487,32 @@ For repeatable comparisons, record:
 - device temperature or throttling when observable; and
 - whether samples are cold or warm.
 
-## Exercise: choose a starting device
+## Exercise: predict, then verify
 
-This exercise uses only information presented in this lesson. You do not need
-to run a command, inspect your computer, or research a hardware product.
+Predict each answer in one or two sentences, then compare with the answers
+below.
 
-The goal is not to declare a guaranteed winner. The goal is to form a justified
-**starting hypothesis** and identify what could make that choice perform poorly.
+1. A GPU classifies images in batches of 64. The application changes to one
+   image at a time. Why might the GPU advantage shrink?
+2. A ten-second benchmark and a ten-minute benchmark of the same model report
+   different throughput. Name one likely cause.
+3. A GPU and an NPU both list `MatMul` as supported. Why can they still accept
+   different models or perform differently?
 
-### Workload A: interactive rules-heavy classifier
+Answers:
 
-- One small request arrives at a time.
-- The model uses small tensors and several branches.
-- Custom preprocessing and business rules run before and after the model.
-- Everything fits in system RAM.
-- The priority is low latency for one request.
+1. A single image exposes less parallel work. Dispatch and synchronization
+   overhead become a larger share of the request, so the CPU can match or beat
+   the GPU on latency, depending on the model.
+2. **Throttling.** A short run may finish before heat or power limits lower the
+   clock speed; a longer run includes the slowdown.
+3. The operation name is not the complete operation definition. Support and
+   speed also depend on shape, layout, precision, parameters, and the
+   provider's kernel.
 
-### Workload B: offline image classification
-
-- The application processes thousands of same-size images.
-- It can submit batches of 64 images.
-- Most model work is convolution and matrix multiplication.
-- Optimized GPU kernels support the complete graph.
-- The model and batch fit in dedicated VRAM.
-- The priority is images processed per second.
-
-### Workload C: always-on audio detection
-
-- Audio arrives continuously in fixed-size windows.
-- The model uses static shapes and INT8 operations.
-- Every operation variant is supported by the NPU provider.
-- The model fits in shared system memory and the NPU's working buffers.
-- The device must remain within a low power budget.
-
-### Workload D: large interactive language model
-
-- One user generates text at a time.
-- The weights and growing KV cache exceed the discrete GPU's VRAM.
-- CUDA Unified Memory can migrate pages between system RAM and VRAM.
-- The prompt length varies.
-- The priority is responsive token generation.
-- No measured latency or throughput is provided.
-
-### Part 1: complete the worksheet
-
-For each workload, fill in:
-
-| Workload | Best starting candidate | Priority metric | Why it may fit | Main risk or limitation |
-|---|---|---|---|---|
-| A |  |  |  |  |
-| B |  |  |  |  |
-| C |  |  |  |  |
-| D |  |  |  |  |
-
-Use these rules:
-
-1. Select a device only when the scenario provides enough support.
-2. Write **benchmark required** when the information does not justify one
-   device.
-3. Include memory behavior in every explanation.
-4. Do not use peak TOPS as proof of application performance.
-
-### Part 2: explain what changes
-
-Answer each question in one or two sentences:
-
-1. If Workload B changes from batches of 64 to one image at a time, why might
-   the GPU advantage shrink?
-2. If one operation in Workload C is unsupported by the NPU, what two execution
-   outcomes are possible?
-3. Why can CUDA Unified Memory allow Workload D to run but still produce poor
-   interactive latency?
-4. Why might a ten-second benchmark and a ten-minute benchmark report different
-   throughput?
-5. Why can two devices that both support `MatMul` perform differently or accept
-   different models?
-
-### Worked answer
-
-| Workload | Best starting candidate | Priority metric | Why it may fit | Main risk or limitation |
-|---|---|---|---|---|
-| A | CPU | Single-request latency | The CPU handles branches, small tensors, preprocessing, and application rules without an accelerator transfer | A larger or more parallel model could have lower throughput than on an accelerator |
-| B | GPU | Images per second | A large batch exposes parallel work, optimized kernels support the graph, and tensors can remain in VRAM | Larger batches or models could exceed VRAM; transfers would reduce throughput |
-| C | NPU | Sustained real-time processing within the power budget | Static INT8 work matches the stated NPU support, and the model fits its memory path | A shape, precision, or operation change could cause fallback or failure |
-| D | Benchmark required | Interactive latency and tokens per second | The GPU may accelerate supported operations, but the active data exceeds VRAM | Page migration can add stalls and unpredictable latency; CPU, quantization, partial offload, and other configurations require measurement |
-
-Part 2:
-
-1. A single image exposes less parallel work. GPU dispatch and transfer overhead
-   become a larger fraction of the request, so CPU or GPU could have lower
-   latency depending on the actual model.
-2. The runtime can place the unsupported operation on another provider, usually
-   the CPU, or it can fail if fallback is disabled or no provider supports it.
-3. Unified Memory makes a larger allocation accessible, but page faults,
-   migration, and eviction between RAM and VRAM can pause generation. Those
-   pauses directly harm interactive token latency.
-4. A short run may finish before heat or power limits cause throttling. During a
-   longer run, lower clock speeds can reduce sustained throughput.
-5. The operation name is not the complete operation definition. Performance and
-   support also depend on shape, layout, precision, parameters, kernel/provider
-   implementation, memory bandwidth, and surrounding graph.
-
-### What the exercise establishes
-
-Architecture and workload characteristics help narrow the candidates:
-
-```mermaid
-flowchart LR
-    WORKLOAD["Workload requirements"]
-    FIT["Operation, shape,<br/>precision, and memory fit"]
-    CANDIDATE["Starting device hypothesis"]
-    MEASURE["Correctness and performance measurement"]
-    DECISION["Supported device choice"]
-
-    WORKLOAD --> FIT --> CANDIDATE --> MEASURE --> DECISION
-```
-
-The exercise supports a starting hypothesis, not a measured performance claim.
-Actual device selection still requires a compatible software path and a
-controlled benchmark.
+You will meet all three effects again with measurements: batching and threads
+in [Lesson 11](11_onnx_runtime.md), throttling-like run-to-run variance in [Lesson 9](09_prefill_decode_kv_cache.md), and operator
+variants in [Lesson 6](06_execution_providers.md).
 
 ## Common mistakes
 
@@ -915,12 +528,6 @@ Both can accelerate parallel tensor work, but they expose different
 architectures, supported operations, precision paths, software stacks, and
 performance goals.
 
-### "CPU fallback is always bad"
-
-Fallback can make a model run correctly when an accelerator cannot execute an
-operation. It becomes a problem when transfers outweigh acceleration or when
-the goal is to prove complete accelerator offload.
-
 ### "More utilization always means better performance"
 
 Utilization measures activity, not completed useful work. Compare latency,
@@ -928,29 +535,22 @@ throughput, correctness, memory, and power under the same workload.
 
 ## Completion check
 
-You are ready for Lesson 5 when all of the following are true:
+You are ready for [Lesson 5](05_memory_and_data_movement.md) when all of the following are true:
 
-- you completed the four-workload device-selection worksheet;
 - you can explain the main workload strengths and limitations of CPU, GPU, and
   NPU devices;
 - you can explain why a GPU and NPU can support the same operation name but not
   necessarily the same shapes, layouts, precision, or parameters;
-- you can explain why data movement, shapes, precision, and unsupported
-  operations can change accelerator performance;
-- you can distinguish dedicated VRAM, physically shared memory, and CUDA Unified
-  Memory over separate RAM and VRAM;
-- you can distinguish latency, throughput, utilization, and TOPS;
-- you can explain how batching, fallback, page migration, and throttling affect
-  the worked scenarios; and
-- you can explain why the worksheet produces a starting hypothesis rather than
-  proof that one device is fastest.
+- you can explain how batching and shapes change the amount of parallel work;
+- you can explain why lower precision is not automatically faster;
+- you can distinguish latency, throughput, utilization, and TOPS; and
+- you answered the three exercise questions before reading the answers.
 
 Expected conclusion:
 
-> CPU, GPU, and NPU architectures favor different workload characteristics.
-> Operation support, memory behavior, precision, data movement, power, and
-> workload shape identify promising candidates, but controlled measurements are
-> required to select a device.
+> CPU, GPU, and NPU architectures favor different shapes of work. Parallelism,
+> supported operations, precision, and power identify promising candidates, but
+> controlled measurements are required to select a device.
 
-Lesson 5 explains how execution providers connect model graph operations to
-these devices.
+[Lesson 5](05_memory_and_data_movement.md) follows the data: where weights and tensors live, and what it costs to
+move them between processors.

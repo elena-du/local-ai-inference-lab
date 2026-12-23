@@ -1,4 +1,4 @@
-"""Lesson 11: reconcile client-observed timing with llama-server's own timing.
+"""Lesson 12: reconcile client-observed timing with llama-server's own timing.
 
 Reads a results JSONL written by `python -m local_ai_lab run --runtime llama-cpp`
 and prints, per record, what the client measured next to what the server

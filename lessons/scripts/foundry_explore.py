@@ -38,6 +38,7 @@ def main() -> int:
     parser.add_argument("--alias", help="Catalog alias to inspect, for example qwen2.5-0.5b.")
     parser.add_argument("--device", choices=["CPU", "GPU", "NPU"], help="Select the variant for this device.")
     parser.add_argument("--run", action="store_true", help="Download, load, and stream one answer.")
+    parser.add_argument("--download", action="store_true", help="Only download the selected variant and print its folder.")
     parser.add_argument("--serve", action="store_true", help="After --run, keep an OpenAI-compatible endpoint open.")
     parser.add_argument("--data-dir", help="App data, logs, and model cache folder. Default: %%USERPROFILE%%\\.local_ai_lab")
     args = parser.parse_args()
@@ -81,6 +82,12 @@ def main() -> int:
             return 1
         model.select_variant(choice)
         print(f"   Selected by you: {model.id}")
+
+    if args.download and not args.run:
+        print(f"\n5. DOWNLOAD - {model.id}")
+        model.download(lambda percent: print(f"\r   download {percent:5.1f}%", end="", flush=True))
+        print(f"\n   Model folder: {model.get_path()}")
+        return 0
 
     if not args.run:
         print("\n5. RUN - skipped (add --run)")

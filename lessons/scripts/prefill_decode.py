@@ -1,4 +1,4 @@
-"""Lesson 06: measure prefill and decode separately on a real local LLM.
+"""Lesson 09: measure prefill and decode separately on a real local LLM.
 
 Sends the same question with progressively longer prompts. Only the prompt
 length changes, so:

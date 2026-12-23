@@ -1,5 +1,37 @@
 # 07 - Windows AI APIs
 
+> **Builds on:** Lessons [2](02_api_vs_runtime_vs_engine.md), [6](06_execution_providers.md) · **You need:** nothing to install; one PowerShell command · **Time:** about 30 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class API here
+    class APP,RT,EP,HW,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. Name the rungs of the evidence ladder, from weakest to strongest.  
+   *Device exists, EP available, requested, registered, nodes executed (plus device telemetry).*
+2. What does `session.disable_cpu_ep_fallback` turn into an error?  
+   *Any graph node that would have been placed on the CPU EP.*
+3. What does "registered but idle" mean?  
+   *The session lists the EP, but the profile shows it executed no nodes.*
+
+</details>
+
 Lessons 2-6 showed that every inference path has layers: API, runtime,
 engine, EP, hardware, and model. Some paths expose those layers. Windows AI
 APIs hide almost all of them.
@@ -61,9 +93,9 @@ flowchart TB
     class RT,LOOP,EP,HW,MODEL hidden
 ```
 
-Compare with the layers you controlled in earlier lessons:
+Compare with the layers other paths expose to you:
 
-| Decision | Direct ORT (Lesson 5) | ORT GenAI (Lesson 6) | Windows AI API |
+| Decision | Direct ORT ([Lesson 6](06_execution_providers.md)) | ORT GenAI ([Lesson 9](09_prefill_decode_kv_cache.md)) | Windows AI API |
 |---|---|---|---|
 | Which model | You | You | Windows |
 | Model updates | You | You | Windows Update |
@@ -72,6 +104,8 @@ Compare with the layers you controlled in earlier lessons:
 | What you observe | Profile, providers | Timing, config | Ready state, result |
 
 ## The APIs and their hardware
+
+> **Last verified:** 2026-12-23. Tracked in [FACTS](FACTS.md) as F1; see [CURRENT_STATE](CURRENT_STATE.md) for changes.
 
 Microsoft groups these APIs under **Microsoft Foundry on Windows**. Current
 hardware support, from Microsoft Learn (updated December 2026):
@@ -149,7 +183,7 @@ var response = await languageModel.GenerateResponseAsync("Provide the molecular 
 | `NotSupportedOnCurrentSystem` | OS or hardware cannot run it | Hide or replace the feature |
 | `DisabledByUser` | User removed or turned it off | Respect it; explain where to re-enable |
 | `CapabilityMissing` | App manifest lacks `systemAIModels` | Fix the app; `EnsureReadyAsync` would fail with access denied |
-| `NotCompatibleWithSystemHardware` | No NPU, or the NPU does not qualify | Fallback, such as a cloud path (Lesson 12) |
+| `NotCompatibleWithSystemHardware` | No NPU, or the NPU does not qualify | Fallback, such as a cloud path ([Lesson 13](13_local_vs_cloud.md)) |
 | `OSUpdateNeeded` | Windows version too old | Ask for an OS update; may need a major upgrade |
 
 The last three values were added in Windows App SDK 2.0. Some APIs differ: for Video Super Resolution, readiness calls are optional capability checks and do not download a model. Check each API's page.
@@ -164,9 +198,9 @@ Two warnings:
 
 ### You have seen this pattern before
 
-Lesson 9 will show the same shape one layer lower, for execution providers:
+[Lesson 10](10_windows_ml.md) will show the same shape one layer lower, for execution providers:
 
-| Step | Windows AI API | Windows ML EP (Lesson 9) |
+| Step | Windows AI API | Windows ML EP ([Lesson 10](10_windows_ml.md)) |
 |---|---|---|
 | Check, no side effects | `GetReadyState()` | `provider.ready_state` |
 | Prepare, may download | `EnsureReadyAsync()` | `provider.ensure_ready_async()` |
@@ -229,6 +263,8 @@ see `NotReady` and decide whether to trigger a download.
 
 ## Model replacement: Phi Silica → Aion Instruct
 
+> **Last verified:** 2026-12-23. Tracked in [FACTS](FACTS.md) as F2; see [CURRENT_STATE](CURRENT_STATE.md) for changes.
+
 Windows owns the model, so Windows can **replace** it. Microsoft has
 documented exactly that:
 
@@ -264,7 +300,7 @@ No extra package is required.
 python -m local_ai_lab explain windows-ai-api
 ```
 
-Recorded output, shortened:
+**Recorded**, shortened:
 
 ```text
 PATH: Windows AI task-specific APIs
@@ -312,7 +348,7 @@ this course:
 Get-AppxPackage | Where-Object Name -Match '^MicrosoftWindows\.Client\.(CoreAI|AIX)$|WinAppRuntime\.Main' | Select-Object Name, Version
 ```
 
-Recorded on the Snapdragon X2 Elite reference machine:
+**Recorded** on the Snapdragon X2 Elite reference machine:
 
 ```text
 Name                                          Version
@@ -323,7 +359,7 @@ MicrosoftWindows.Client.AIX                   1000.28000.3784.0
 MicrosoftWindows.Client.CoreAI                1000.28000.3779.0
 ```
 
-Classify it with Lesson 1's labels:
+Classify it with [Lesson 1](01_what_is_inference.md)'s labels:
 
 | Claim | Classification | Why |
 |---|---|---|
@@ -392,7 +428,7 @@ Check your design against these rules:
 | `ready_state` is in every response | The caller must see `NotReady` instead of a generic failure |
 | Downloads need an explicit `ensure_ready: true` | `EnsureReadyAsync` can start a multi-GB download |
 | The device is reported as unknown | The API does not report it; do not guess |
-| Timing is measured inside the companion | Excludes pipe or HTTP time, like Lesson 12's server vs client timing |
+| Timing is measured inside the companion | Excludes pipe or HTTP time, like [Lesson 13](13_local_vs_cloud.md)'s server vs client timing |
 | SDK version and date are recorded | The model behind the API can change |
 
 ## Common mistakes
@@ -415,8 +451,8 @@ It can start a multi-GB background download. Ask the user first.
 ### "The API is slow, so I'll switch it to the GPU"
 
 You cannot. Device selection belongs to Windows. If you need device control,
-use a lower-level path: Foundry Local (Lesson 8), Windows ML (Lesson 9), or
-ONNX Runtime (Lesson 10).
+use a lower-level path: Foundry Local ([Lesson 8](08_foundry_local.md)), Windows ML ([Lesson 10](10_windows_ml.md)), or
+ONNX Runtime ([Lesson 11](11_onnx_runtime.md)).
 
 ### "My benchmark from last month still holds"
 
@@ -425,7 +461,7 @@ record the date.
 
 ## Completion check
 
-You are ready for Lesson 8 when all of the following are true:
+You are ready for [Lesson 8](08_foundry_local.md) when all of the following are true:
 
 - you can draw the Windows AI API stack and mark which layers are hidden;
 - you can explain `GetReadyState` → `EnsureReadyAsync` → `CreateAsync`, and
@@ -446,5 +482,5 @@ Expected conclusion:
 > input and the readiness flow, so I check readiness every time and treat the
 > execution device as unknown.
 
-Lesson 8 moves one level down: Foundry Local, where you choose the model but
+[Lesson 8](08_foundry_local.md) moves one level down: Foundry Local, where you choose the model but
 the runtime still manages its files, variants, and execution providers.

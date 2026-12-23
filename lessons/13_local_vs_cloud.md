@@ -1,6 +1,38 @@
-# 12 - Local vs cloud
+# 13 - Local vs cloud
 
-Lessons 1-11 moved down the stack, from task APIs to tensors, and across
+> **Builds on:** Lessons [9](09_prefill_decode_kv_cache.md), [12](12_llama_cpp.md) · **You need:** `.venv`, the shared model; optionally a cloud key · **Time:** about 45 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class APP,API here
+    class RT,EP,HW,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. Which log lines show that llama.cpp used the GPU?  
+   *The OpenCL device line and `offloaded <k>/<n> layers to GPU`.*
+2. Why is client TTFT longer than server `prompt_ms`?  
+   *It adds HTTP, templating, tokenization, sampling, and streaming.*
+3. What does `cache_n` count?  
+   *Prompt tokens reused from an earlier request with the same prefix.*
+
+</details>
+
+Lessons 1-12 moved down the stack, from task APIs to tensors, and across
 runtimes. This lesson steps back and compares everything with the remaining
 option: sending the request to a model in the cloud.
 
@@ -28,23 +60,23 @@ By the end of this lesson, you should be able to:
 7. choose a starting inference path for a scenario, using evidence from the
    whole course.
 
-The local baseline reuses the model from Lessons 6 and 8. The cloud step is
+The local baseline reuses the model from Lessons [8](08_foundry_local.md) and [9](09_prefill_decode_kv_cache.md). The cloud step is
 optional and needs your own OpenAI-compatible endpoint and key.
 
 ## What each side gives you
 
-| | Local (Lessons 6-11) | Cloud |
+| | Local (Lessons 6-12) | Cloud |
 |---|---|---|
 | Works offline | Yes, after setup | No |
 | Data leaves the device | No | Yes |
 | Model size limit | Your memory and device | Provider's hardware |
 | Cost model | Hardware you own, energy | Per token or per request |
 | Capacity | One device | Elastic, but shared and rate-limited |
-| Who updates the model | You (or Windows, Lesson 7) | Provider, sometimes without notice |
+| Who updates the model | You (or Windows, [Lesson 7](07_windows_ai_apis.md)) | Provider, sometimes without notice |
 | Runtime and device evidence | Profiles, logs, providers | Usually none |
 | Latency includes | Load, prefill, decode | Network, queueing, prefill, decode |
 
-Neither column is better in general. Lesson 7 showed that even a local path can
+Neither column is better in general. [Lesson 7](07_windows_ai_apis.md) showed that even a local path can
 hide its model and device; here, the cloud hides them by design.
 
 ## Where cloud time goes
@@ -70,7 +102,7 @@ flowchart LR
     class P,S work
 ```
 
-Only the green boxes are model work. Lesson 11 measured the same split
+Only the green boxes are model work. [Lesson 12](12_llama_cpp.md) measured the same split
 locally: llama-server's `prompt_ms` versus the lab's TTFT. In the cloud, the
 grey and yellow boxes are usually larger, vary from minute to minute, and are
 rarely reported.
@@ -101,16 +133,13 @@ Read `CONFIGURED` lines first. If the models differ, the comparison is
 
 ## Step 0: Prepare your PowerShell environment
 
-Open PowerShell in the `local-ai-inference-lab` folder and activate `.venv`
-with the GenAI extra (Lesson 6):
+Open PowerShell in the `local-ai-inference-lab` folder and activate `.venv`:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[onnx,genai]"
 ```
 
-The local baseline needs the CPU model from Lesson 6 Step 2 or Lesson 8
-Step 4.
+The local baseline uses the shared model from [Setup](00_setup.md).
 
 ## Step 1: Read the cloud path
 
@@ -118,7 +147,7 @@ Step 4.
 python -m local_ai_lab explain cloud
 ```
 
-Recorded output, shortened:
+**Recorded**, shortened:
 
 ```text
 PATH: OpenAI-compatible cloud inference
@@ -152,7 +181,7 @@ UNAVAILABLE cloud: Set LOCAL_AI_LAB_CLOUD_API_KEY; the endpoint was not
 contacted.
 ```
 
-Compare the `unknown` count with Lesson 7's Windows AI API: both hide the
+Compare the `unknown` count with [Lesson 7](07_windows_ai_apis.md)'s Windows AI API: both hide the
 runtime, engine, backend, and device. The difference is **where**: on your
 device, or on someone else's.
 
@@ -188,7 +217,7 @@ The command writes raw samples to `results\lesson12.jsonl` and a report to
 Interpret it:
 
 - **Local TTFT is about 0.08 s.** There is no network; TTFT is prefill plus
-  the first decode step (Lesson 6).
+  the first decode step ([Lesson 9](09_prefill_decode_kv_cache.md)).
 - **`chat` passed 5 of 5 checks. `structured-json` passed 0 of 5.** Fast and
   wrong is not a result to celebrate. Always read the `Correct` column next to
   the timings.
@@ -206,7 +235,7 @@ document. The lab's `ort-genai` adapter sends the raw prompt text. It does not
 wrap it in the model's **chat template**, the special markers that tell an
 instruction-tuned model "this is a user message; answer it".
 
-Foundry Local (Lesson 8) and llama-server (Lesson 11) apply the chat template
+Foundry Local ([Lesson 8](08_foundry_local.md)) and llama-server ([Lesson 12](12_llama_cpp.md)) apply the chat template
 from the model's files before tokenizing. So:
 
 ```mermaid
@@ -338,39 +367,14 @@ Reasoned answers:
 | # | Start with | Lessons | Evidence before committing |
 |---|---|---|---|
 | 1 | Windows AI API (text task) | 7 | `GetReadyState` on target devices; model replacement plan; fallback for every non-`Ready` state |
-| 2 | Windows ML | 9, 10, 5 | EP lifecycle per device; fallback disabled or profile; per-device correctness |
-| 3 | Foundry Local | 8, 6 | Variant ID per device; TTFT and decode medians; correctness |
-| 4 | llama.cpp | 11, 3 | Startup log (quantization, offload, context); `llama-bench` pp/tg per OS |
-| 5 | Cloud | 12 | Client TTFT distribution, cost per request, rate limits, data policy |
+| 2 | Windows ML | 6, 10, 11 | EP lifecycle per device; fallback disabled or profile; per-device correctness |
+| 3 | Foundry Local | 8, 9 | Variant ID per device; TTFT and decode medians; correctness |
+| 4 | llama.cpp | 3, 12 | Startup log (quantization, offload, context); `llama-bench` pp/tg per OS |
+| 5 | Cloud | 13 | Client TTFT distribution, cost per request, rate limits, data policy |
 
 None of these is final. Each is a hypothesis that the listed evidence confirms
-or rejects.
-
-## Course summary: claim → evidence
-
-Everything in this course reduces to matching each claim with the evidence
-that supports it:
-
-| Claim | Not enough | Enough | Lesson |
-|---|---|---|---|
-| "The device exists" | — | OS hardware report | 1 |
-| "The path is installed" | Documentation | `doctor` / `runtimes` READY | 1, 2 |
-| "These are the same model" | Same name or alias | Same weights, quantization, template, settings | 3, 8, 12 |
-| "The EP is usable" | Listed by a catalog | Ready + registered + device listed | 5, 9 |
-| "The model ran on the NPU" | EP or device listed | Fallback disabled and success, or per-node profile | 5, 9 |
-| "The GPU ran the LLM" | Server started | Log: device initialized, layers offloaded | 11 |
-| "Path A is faster" | One run | Medians of warm samples, phase by phase | 6, 10 |
-| "It is fast" | Tokens/s with no phase | TTFT and decode rate, separately | 6 |
-| "It works" | Text was returned | Correctness checks passed | 12 |
-| "The cloud is slower" | Client end-to-end time | Server timing vs client timing; same model | 11, 12 |
-
-And the README's five evidence rules, now with a lesson behind each:
-
-1. **Configured is not observed** (Lessons 5, 11, 12).
-2. **Device presence is not workload placement** (Lessons 1, 4, 9).
-3. **Provider availability is not full graph offload** (Lessons 5, 9).
-4. **A fallback is a result, not a detail to hide** (Lessons 5, 8, 9).
-5. **Unknown is better than invented certainty** (Lessons 7, 10, 12).
+or rejects. The living version of this guide, updated each quarter, is
+[CURRENT_STATE](CURRENT_STATE.md).
 
 ## Common mistakes
 
@@ -420,7 +424,7 @@ Install the GenAI extra (Step 0) and check that the model path in
 
 ## Completion check
 
-You have completed the course when all of the following are true:
+You are ready for the [capstone](99_capstone.md) when all of the following are true:
 
 - you can list what local and cloud inference each provide and cost;
 - you can decompose cloud TTFT and name which parts are model work;
@@ -439,5 +443,6 @@ Expected conclusion:
 > hardware. I separate those first, check correctness next to speed, and
 > label what I cannot see as unknown.
 
-Lesson 13 is a dated snapshot of Windows ML as of December 2026, with a
-decision guide across every path in this course.
+The [capstone](99_capstone.md) pulls the whole course into one claim → evidence table and one
+end-to-end qualification exercise. For what has changed since these lessons
+were recorded, see [CURRENT_STATE](CURRENT_STATE.md) and the [update notes](updates/).

@@ -1,4 +1,36 @@
-# 03 - Model format
+# 03 - Model formats
+
+> **Builds on:** Lessons [1](01_what_is_inference.md), [2](02_api_vs_runtime_vs_engine.md) · **You need:** `.venv` · **Time:** about 40 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class MOD here
+    class APP,API,RT,EP,HW dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. Name the layers of an inference path from top to bottom.  
+   *Application, API, runtime or engine, backend or EP, hardware; the runtime loads a model artifact.*
+2. Which of [Lesson 2](02_api_vs_runtime_vs_engine.md)'s paths made you prepare input tensors yourself?  
+   *Direct ONNX Runtime.*
+3. Who chooses the model behind a Windows AI API?  
+   *Windows.*
+
+</details>
 
 To run inference, a runtime needs a concrete model artifact: files containing the model's learned weights, computation structure, metadata, and sometimes tokenizer or generation
 configuration.
@@ -6,6 +38,12 @@ configuration.
 A **model format** defines how those artifacts are represented. The format helps
 determine which runtimes can load the model, but it is not a runtime, execution
 provider, or hardware device.
+
+The key idea of this lesson is:
+
+> A model is a set of files. Their format decides which runtime can load them,
+> but not which device will run them, and two files with the same model name
+> are not necessarily the same model.
 
 ## Goals
 
@@ -276,155 +314,10 @@ to the application:
 | KV-cache coordination | Attention state produced by the model | Carries reusable attention tensors from one step to the next | Updated state for the following decode step |
 | Text decoding | Completed or streaming token IDs | Uses tokenizer rules to reconstruct text | Generated text |
 
-**Tokenization**
-
-The ONNX graph consumes numeric tensors, not raw text. ORT GenAI loads the
-tokenizer assets distributed with the model and maps a prompt such as:
-
-```text
-Explain why the sky appears blue.
-```
-
-to a model-specific sequence of integer token IDs:
-
-```text
-[101, 7632, 2043, ...]
-```
-
-The numbers are illustrative. Different tokenizers can split the same text
-differently, so the tokenizer must match the model. The application is still
-responsible for constructing the intended prompt or chat template unless its
-chosen model integration supplies that behavior.
-
-**Generation loop**
-
-Text generation is iterative rather than one call that returns a complete
-answer:
-
-1. **Prefill:** the model processes all prompt tokens and produces initial
-   logits and attention state.
-2. **Select:** the generator chooses the next token from the logits.
-3. **Decode step:** the selected token and saved state are passed back through
-   the model to produce the following logits and updated state.
-4. **Repeat:** selection and decode continue until the model emits an end token,
-   the configured token limit is reached, or another stop rule applies.
-
-ORT GenAI owns this control loop and invokes ONNX Runtime for the graph
-executions within it. ONNX Runtime remains responsible for executing and
-optimizing the ONNX graph through its configured execution providers.
-
-**Concrete example: completing a sentence**
-
-Assume the prompt is:
-
-```text
-The capital of France is
-```
-
-The exact token IDs and selected output depend on the model and settings. The
-following values are illustrative:
-
-1. **ORT GenAI tokenizes the prompt.**
-
-   ```text
-   "The capital of France is" -> [450, 7483, 315, 9822, 374]
-   ```
-
-2. **ORT GenAI starts prefill.** It supplies tensors such as the prompt token
-   IDs, attention mask, and positions to ONNX Runtime.
-
-3. **ONNX Runtime is engaged here.** It executes the ONNX graph nodes needed for
-   embedding lookup, attention, normalization, and matrix multiplication. The
-   configured EPs map those nodes to supported hardware.
-
-4. **ONNX Runtime returns graph outputs** including next-token logits (raw scores
-   for every token in the vocabulary) and the initial KV-cache tensors.
-
-5. **ORT GenAI samples from the logits** and selects the illustrative token
-   `Paris`.
-
-6. **ORT GenAI starts a decode step.** It passes the token ID for `Paris`,
-   position information, and the saved KV-cache state to ONNX Runtime.
-
-7. **ONNX Runtime is engaged again.** It executes the graph for this new token
-   and returns new logits and updated KV-cache tensors. ORT GenAI might then
-   select `.` and repeat until a stop condition is reached.
-
-8. **ORT GenAI decodes the completed token sequence** and returns:
-
-   ```text
-   The capital of France is Paris.
-   ```
-
-The division of work is:
-
-```text
-ORT GenAI: prompt -> tokens -> generation control -> selected tokens -> text
-                         |
-                         +--> ONNX Runtime: execute graph for prefill
-                         |
-                         +--> ONNX Runtime: execute graph for each decode step
-```
-
-ONNX Runtime is therefore engaged whenever the model graph must be evaluated:
-once for prompt prefill and repeatedly during token generation. It does not
-decide that `Paris` should be selected; it produces the logits from which ORT
-GenAI performs that selection.
-
-**Sampling**
-
-The model returns **logits**, which are scores for possible next tokens. Sampling
-turns those scores into one selected token. Depending on the configured search
-options, selection can use:
-
-- greedy selection, which chooses the highest-scoring token;
-- temperature, which changes how concentrated or varied the choices are;
-- top-k or top-p filtering, which limits the candidate set; and
-- a random seed, which can help make stochastic runs reproducible.
-
-The exact options depend on the ORT GenAI version and model configuration.
-Sampling settings can change both generated text and timing, so comparisons
-should keep them consistent.
-
-**KV-cache state**
-
-Transformer attention uses key and value tensors derived from earlier tokens.
-Recomputing those tensors for the full prompt and all previously generated
-tokens at every step would waste work. A **KV cache** retains the reusable
-attention state:
-
-```text
-Prefill prompt
-    |
-    +--> initial KV cache
-             |
-next token + cache --> decode step --> updated cache
-                                      |
-next token + updated cache --> decode step --> ...
-```
-
-ORT GenAI coordinates the cache inputs and outputs expected by the model across
-generation steps. The exact tensor layout belongs to the exported model and its
-configuration. Cache memory generally grows with active sequence length, making
-context length and concurrent requests important memory considerations.
-
-**Text decoding**
-
-After tokens are selected, the tokenizer converts token IDs back into text.
-This can happen incrementally for streaming output or after generation
-completes.
-
-Two meanings of "decode" appear in generative inference:
-
-- a **model decode step** runs the model to obtain logits for the next token;
-- **tokenizer decoding** converts token IDs into readable text.
-
-They are separate operations even though both commonly use the word "decode."
-
-The boundary remains important: ORT GenAI coordinates the language-generation
-workflow, while ONNX Runtime performs the underlying graph executions. Neither
-layer alone proves which CPU, GPU, or NPU performed those executions; that
-requires provider and profiling evidence.
+How the generation loop works step by step (prefill, decode, sampling, and
+the KV cache) is the subject of [Lesson 9](09_prefill_decode_kv_cache.md). For now, notice only **where each
+responsibility lives**: the files hold the tokenizer and settings, ORT GenAI
+runs the loop, and ONNX Runtime executes the graph.
 
 The difference can be summarized as follows:
 
@@ -657,7 +550,7 @@ Run:
 python -m local_ai_lab models
 ```
 
-A shortened example is:
+**Example shape**, shortened:
 
 ```text
 Configuration       Format                 Quantization   Path
@@ -764,30 +657,16 @@ owns the deployed artifact.
 
 ## Step 4: Understand quantization
 
-Model weights are numeric values. Quantization represents some values with
-lower-precision data types.
+Model weights are numbers. **Quantization** stores some of them with fewer
+bits, for example INT8 or 4-bit instead of FP32. It usually makes the model
+smaller and can make it faster on hardware with matching kernels, but it can
+also change output quality or block an accelerator that lacks support.
 
-For example:
+`int8-qdq` in the QNN template is a specific kind of INT8 that [Lesson 6](06_execution_providers.md)
+explains. Do not conclude that fewer bits are always faster.
 
-| Representation | General characteristic |
-|---|---|
-| FP32 | Larger and higher precision |
-| FP16 | Smaller than FP32; common on accelerators |
-| INT8 | Smaller integer representation; may require quantization metadata |
-| 4-bit schemes | Very compact; scheme and runtime support are important |
-
-Quantization can reduce model size and memory bandwidth and can improve
-performance on compatible hardware. It can also change model output quality,
-introduce conversion overhead, or prevent unsupported operations from using an
-accelerator.
-
-`int8-qdq` in the QNN template describes an ONNX graph that uses
-QuantizeLinear/DequantizeLinear patterns to express quantization. It is more
-specific than merely saying "INT8."
-
-Do not conclude that a lower bit width is always faster. Performance depends on
-the model, runtime, kernels, provider, hardware, shapes, transfers, and fallback
-behavior.
+The [quantization reference](reference_quantization.md) lists every format used in this course and the
+lesson that uses it.
 
 ## Step 5: Decide whether two artifacts are comparable
 
@@ -885,7 +764,7 @@ cover hardware and execution providers.
 
 ## Completion check
 
-You are ready for Lesson 4 when all of the following are true:
+You are ready for [Lesson 4](04_cpu_gpu_npu.md) when all of the following are true:
 
 - `python -m local_ai_lab models` completes;
 - you have inspected all five model configuration templates;

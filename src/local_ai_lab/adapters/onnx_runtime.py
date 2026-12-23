@@ -95,7 +95,7 @@ class OnnxRuntimeAdapter(InferenceAdapter):
 
     def generate(self, workload: Workload) -> GenerationResult:
         raise AdapterUnavailableError(
-            "Direct ONNX Runtime accepts tensors, not prompts. Use an ORT GenAI model or the Python example in lesson 10."
+            "Direct ONNX Runtime accepts tensors, not prompts. Use an ORT GenAI model or the Python example in lesson 11."
         )
 
     def close(self) -> None:

@@ -1,5 +1,37 @@
 # 02 - API vs runtime vs engine
 
+> **Builds on:** Lesson [1](01_what_is_inference.md) · **You need:** `.venv` · **Time:** about 30 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class API,RT,EP here
+    class APP,HW,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. Which three labels classify every claim in this course?  
+   *Observed, configured, and unknown.*
+2. `doctor` reports `NPU present`. Does that prove the NPU produced [Lesson 1](01_what_is_inference.md)'s answer?  
+   *No. Presence is observed hardware; which device ran the model is unknown.*
+3. What two things produced [Lesson 1](01_what_is_inference.md)'s answer?  
+   *A model (a folder of files) and a runtime (ORT GenAI).*
+
+</details>
+
 An inference application contains several layers. These layers are easy to
 confuse because one product may provide more than one of them.
 
@@ -14,6 +46,11 @@ confuse because one product may provide more than one of them.
 A high-level API can hide the runtime, engine, model, and hardware selection. A
 lower-level runtime API exposes more of those choices to the application
 developer.
+
+The key idea of this lesson is:
+
+> "Calling a model" can mean calling very different layers. The higher the
+> layer, the more the platform decides for you, and the less you can see.
 
 ## Goals
 
@@ -120,7 +157,7 @@ runtime loads that artifact before execution.
 ## Step 0: Prepare your PowerShell environment
 
 Open PowerShell in the repository root and activate the environment you used in
-Lesson 1:
+[Lesson 1](01_what_is_inference.md):
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
@@ -139,7 +176,7 @@ python -c "import sys; print(sys.executable)"
 ```
 
 The path should end with `.venv\Scripts\python.exe`. Return to the first-time
-setup in Lesson 1 only if this environment has not been installed.
+setup in [Lesson 1](01_what_is_inference.md) only if this environment has not been installed.
 
 ## Step 1: Inspect a high-level API
 
@@ -149,7 +186,7 @@ Run:
 python -m local_ai_lab explain windows-ai-api
 ```
 
-A shortened example is:
+**Example shape**, shortened:
 
 ```text
 PATH: Windows AI task-specific APIs
@@ -208,7 +245,7 @@ Run:
 python -m local_ai_lab explain foundry-local
 ```
 
-A shortened example is:
+**Example shape**, shortened:
 
 ```text
 PATH: Foundry Local
@@ -263,99 +300,12 @@ operations to one or more EPs. Therefore, ORT is an internal execution
 dependency beneath Foundry Local Core; it is not the whole of Foundry Local
 Core.
 
-### Two Foundry Local Python variants
+### Two Foundry Local packages
 
-Foundry Local provides two Python packages. They expose the same high-level API
-but install different native components and manage execution providers
-differently:
-
-| Variant | Python package | Platform | How execution providers are supplied |
-|---|---|---|---|
-| Standard, cross-platform | `foundry-local-sdk` | Windows, Linux, and macOS on Apple silicon | Foundry Local Core directly registers the backends packaged for that platform, such as CPU, WebGPU, or CUDA where supported |
-| Windows ML | `foundry-local-sdk-winml` | Windows only | Windows ML discovers, acquires, registers, and services compatible EPs for the Windows device |
-
-The application code at the top remains similar:
-
-```text
-Application
-  |
-  +--> Foundry Local Python API
-         - select, download, load, and run a catalog model
-```
-
-The architecture below the API differs.
-
-**Standard cross-platform path:**
-
-```text
-Application
-  |
-foundry-local-sdk
-  |
-Foundry Local Core
-  |
-ONNX Runtime
-  |
-Core-registered EP packaged for the platform
-  |
-CPU, GPU, or another supported device
-```
-
-Foundry Local ships the native Core and runtime dependencies appropriate for the
-operating system. Core registers the packaged backend directly with ORT. This
-design provides one Foundry Local programming model across Windows, Linux, and
-macOS, although the available backends differ by platform.
-
-**Windows ML path:**
-
-```text
-Application
-  |
-foundry-local-sdk-winml
-  |
-Foundry Local Core for Windows ML
-  |
-ONNX Runtime with Windows ML integration
-  |
-EP acquired and registered by Windows ML
-  |
-CPU, GPU, or NPU
-```
-
-Windows ML is the Windows-specific platform layer. It discovers EPs compatible
-with the machine's hardware, acquires and registers them, and coordinates
-runtime and driver compatibility. This path is useful when a Windows
-application needs Windows-managed access to vendor CPU, GPU, or NPU
-acceleration.
-
-In both paths, Foundry Local Core still manages the catalog model, tokenization,
-generation, and lifecycle. ORT still executes the model graph. The difference
-is who supplies and manages the hardware-specific EP layer.
-
-The two packages use different native Core distributions and must not be
-installed in the same Python environment. Use separate virtual environments if
-you need to compare them:
-
-```powershell
-# Standard cross-platform variant
-py -3.12 -m venv .venv-foundry-standard
-.\.venv-foundry-standard\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv-foundry-standard\Scripts\python.exe -m pip install foundry-local-sdk
-
-# Windows ML variant
-py -3.12 -m venv .venv-foundry-winml
-.\.venv-foundry-winml\Scripts\python.exe -m pip install -e ".[foundry]"
-```
-
-In this repository, the `foundry` extra installs
-`foundry-local-sdk-winml`. Installing an SDK only establishes software
-readiness; runtime evidence is still required to prove which EP and device
-executed a model.
-
-For current platform and package details, see the official
-[Foundry Local architecture](https://learn.microsoft.com/azure/foundry-local/concepts/foundry-local-architecture)
-and
-[SDK reference](https://learn.microsoft.com/azure/foundry-local/reference/reference-sdk-current).
+Foundry Local ships two Python packages with the same high-level API: a
+cross-platform one and a Windows ML one. They differ in **who supplies the
+execution providers** under ONNX Runtime. This lab uses the Windows ML
+variant. [Lesson 8](08_foundry_local.md) compares them.
 
 Interpretation:
 
@@ -397,7 +347,7 @@ Run:
 python -m local_ai_lab explain onnx-runtime
 ```
 
-A shortened example is:
+**Example shape**, shortened:
 
 ```text
 PATH: ONNX Runtime direct
@@ -519,7 +469,7 @@ provider control, custom preprocessing, or another requirement.
 
 ## Completion check
 
-You are ready for Lesson 3 when all of the following are true:
+You are ready for [Lesson 3](03_model_formats.md) when all of the following are true:
 
 - all three `explain` commands complete, even if one or more readiness sections
   say `UNAVAILABLE`;

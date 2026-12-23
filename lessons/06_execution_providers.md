@@ -1,6 +1,38 @@
-# 05 - Execution providers
+# 06 - Execution providers
 
-Lesson 4 described CPUs, GPUs, and NPUs. A runtime cannot use any of them
+> **Builds on:** Lessons [3](03_model_formats.md), [4](04_cpu_gpu_npu.md), [5](05_memory_and_data_movement.md) · **You need:** `.venv`; optionally `.venv-winml` and `.venv-qnn` · **Time:** about 60 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class RT,EP here
+    class APP,API,HW,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. What is the difference between dedicated VRAM and Task Manager's Shared GPU memory?  
+   *VRAM is on the graphics card; shared GPU memory is system RAM the GPU reaches across the interconnect.*
+2. Why do partition boundaries cost time?  
+   *Data is copied or synchronized between processors at every boundary.*
+3. Besides the device, what must exist for acceleration?  
+   *A runtime, an EP or backend, and a working driver: the full software chain.*
+
+</details>
+
+Lessons [4](04_cpu_gpu_npu.md) and [5](05_memory_and_data_movement.md) described CPUs, GPUs, NPUs, and the memory between them. A runtime cannot use any of them
 without software that knows how to turn model operations into work for that
 device.
 
@@ -36,7 +68,7 @@ package. It does not download a model.
 ## What an execution provider is
 
 An ONNX model is a graph of operator nodes such as `Conv`, `MatMul`, `Add`, and
-`Sigmoid` (Lesson 3). ORT owns the graph, the session, memory planning, and the
+`Sigmoid` ([Lesson 3](03_model_formats.md)). ORT owns the graph, the session, memory planning, and the
 order of execution. It does not contain one universal implementation of every
 operator for every device. Instead, it delegates execution to EPs.
 
@@ -94,20 +126,24 @@ through DirectML.
 
 Which EPs exist in your Python environment depends on the installed ORT package,
 not on the hardware. A CPU-only ORT wheel installed on a computer with an NPU
-still lists only CPU-oriented providers. Lesson 9 explains how Windows ML
+still lists only CPU-oriented providers. [Lesson 10](10_windows_ml.md) explains how Windows ML
 discovers and registers vendor EPs.
 
 ## Four questions with four different answers
 
-Lesson 4 introduced an evidence table. EPs make it concrete. Each question
-below is answered by a different API or artifact:
+[Lesson 5](05_memory_and_data_movement.md) previewed the software chain from application to device. EPs
+make it concrete. This is the course's **evidence ladder**: each question is
+answered by a different API or artifact, and each rung is stronger evidence
+than the one above it. Later lessons refer back to this table.
 
 | Question | Evidence | What it establishes |
 |---|---|---|
+| Does the **device** exist? | OS hardware report ([Lesson 1](01_what_is_inference.md)) | Windows sees the device and its driver |
 | Is the EP **available**? | `ort.get_available_providers()` | This ORT build can create the EP |
 | Was the EP **requested**? | The `providers=[...]` list or model configuration | The application asked for it |
 | Was the EP **registered** in the session? | `session.get_providers()` | Session creation accepted the EP |
 | Did the EP **execute nodes**? | Per-node profile or EP-specific logs | Specific nodes ran through that EP |
+| Was the device **busy** during the run? | Device telemetry | Activity during the interval, not which nodes |
 
 ```mermaid
 flowchart LR
@@ -156,7 +192,7 @@ Consequences of this rule:
   graph splits accelerator work into separate partitions.
 - **ORT adds copies at boundaries.** When neighboring partitions use different
   memory, ORT inserts copy nodes such as `MemcpyToHost` and `MemcpyFromHost`.
-  Those copies are real work with real latency (Lesson 4).
+  Those copies are real work with real latency ([Lesson 5](05_memory_and_data_movement.md)).
 
 ```mermaid
 flowchart LR
@@ -251,7 +287,7 @@ The lab's `onnx_qnn_example` template targets Qualcomm's NPU through
 Processor backend, the NPU path. The QNN EP also has a CPU backend, which is
 useful for testing but is not NPU execution.
 
-The HTP path is a specialized accelerator path, so it applies the Lesson 4
+The HTP path is a specialized accelerator path, so it applies the [Lesson 4](04_cpu_gpu_npu.md)
 constraints strictly:
 
 - **Static shapes.** HTP compiles the graph for fixed tensor dimensions. Inputs
@@ -335,7 +371,7 @@ Run:
 python -c "import onnxruntime as ort; print(ort.__version__); print(ort.get_available_providers())"
 ```
 
-Example output from the standard ARM64 ORT package:
+**Recorded** with the standard ARM64 ORT package:
 
 ```text
 1.29.0
@@ -379,7 +415,7 @@ Run the default `sigmoid` model on the CPU:
 python .\lessons\scripts\ep_placement.py
 ```
 
-Expected output, with versions that may differ:
+**Recorded**, versions may differ:
 
 ```text
 ONNX Runtime version : 1.29.0
@@ -659,7 +695,7 @@ Step 4, **registered but idle**, because the provider does appear in the
 session list. That is why the QNN template also disables CPU fallback, and why
 the profile remains the final evidence.
 
-## Step 6: Real NPU execution with QNN EP
+## Step 7: Real NPU execution with QNN EP
 
 Steps 1-5 qualified claims about DirectML (GPU). This step runs the same kind
 of check against a real Qualcomm Hexagon NPU, using `QNNExecutionProvider`,
@@ -686,7 +722,7 @@ string:
 .\.venv-qnn\Scripts\python.exe .\lessons\scripts\qnn_placement.py --disable-cpu-fallback
 ```
 
-Recorded output from a Snapdragon X2 Elite device:
+**Recorded** from a Snapdragon X2 Elite device:
 
 ```text
 Discovered OrtEpDevices:
@@ -759,7 +795,7 @@ For each command: will session creation **succeed** or **fail**, and why?
 2. `.\.venv-qnn\Scripts\python.exe .\lessons\scripts\qnn_placement.py --model mul_1 --disable-cpu-fallback`
 3. `.\.venv-qnn\Scripts\python.exe .\lessons\scripts\qnn_placement.py --model logreg_iris --backend-type gpu --disable-cpu-fallback`
 
-Recorded answers:
+**Recorded** answers:
 
 1. **Succeeds.** `Sigmoid` is also QNN-eligible on the GPU (Adreno) backend.
    Its output (`0.7006981`) matches the CPU reference almost exactly — unlike
@@ -800,7 +836,7 @@ not prevent the DirectML or CPU providers from running.
 
 Check which ORT package is installed in the active environment. The standard
 `onnxruntime` wheel does not include DirectML or QNN. Provider packages and
-Windows ML provider registration are covered in Lessons 9 and 10.
+Windows ML provider registration are covered in Lessons [10](10_windows_ml.md) and [11](11_onnx_runtime.md).
 
 ### The profile does not show the original operator names
 
@@ -810,7 +846,7 @@ profiling options, can show detail inside the compiled graph.
 
 ## Completion check
 
-You are ready for Lesson 6 when all of the following are true:
+You are ready for [Lesson 7](07_windows_ai_apis.md) when all of the following are true:
 
 - you ran `ep_placement.py` and read node placement from the profile;
 - you can explain the difference between available, requested, registered, and
@@ -823,7 +859,8 @@ You are ready for Lesson 6 when all of the following are true:
   prove;
 - you can explain why the QNN HTP path favors static-shape, statically
   quantized QDQ models; and
-- you completed the evidence worksheet and template comparison.
+- you compared the CPU and QNN templates (Step 6) and predicted the three
+  QNN results in the exercise before checking them.
 
 Expected conclusion:
 
@@ -832,5 +869,7 @@ Expected conclusion:
 > Qualifying a device requires a single accelerator EP, CPU fallback disabled,
 > a successful run, a per-node profile, and a correctness check.
 
-Lesson 6 moves from graph placement to the two phases of text generation,
-prefill and decode, and the KV cache that connects them.
+Lessons 1-6 built the vocabulary: layers, formats, processors, memory, and
+execution providers. [Lesson 7](07_windows_ai_apis.md) starts the tour of real inference paths at the top
+of the stack: task-specific Windows AI APIs, where Windows owns the model, the
+runtime, and the device.

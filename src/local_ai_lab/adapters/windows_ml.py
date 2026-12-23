@@ -16,7 +16,7 @@ class WindowsMLAdapter(OnnxRuntimeAdapter):
         except importlib.metadata.PackageNotFoundError:
             return ProbeResult(
                 False,
-                "Install the supported Windows ML Python packages and matching Windows App SDK Runtime; see lesson 09.",
+                "Install the supported Windows ML Python packages and matching Windows App SDK Runtime; see lesson 10.",
             )
         result = super().probe()
         result.version = version

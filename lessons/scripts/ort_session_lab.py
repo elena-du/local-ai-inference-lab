@@ -1,4 +1,4 @@
-"""Lesson 10: see what an ONNX Runtime session does before and during run().
+"""Lesson 11: see what an ONNX Runtime session does before and during run().
 
 Builds a small multilayer perceptron (MLP) in memory - no download, no `onnx`
 package - then runs three experiments:

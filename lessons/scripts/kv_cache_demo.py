@@ -1,4 +1,4 @@
-"""Lesson 06: see why a KV cache exists, using one toy attention layer.
+"""Lesson 09: see why a KV cache exists, using one toy attention layer.
 
 No model download. NumPy only. The "model" is random weights, so the outputs
 are meaningless; the point is the amount of work in each phase.

@@ -1,4 +1,4 @@
-"""Lesson 05: show which execution provider ran each node of a small ONNX model.
+"""Lesson 06: show which execution provider ran each node of a small ONNX model.
 
 Uses the sample models bundled with the onnxruntime package, so no download is needed.
 There is no input dataset: make_feed() generates synthetic tensors in memory.

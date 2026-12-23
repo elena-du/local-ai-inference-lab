@@ -1,6 +1,38 @@
-# 11 - llama.cpp
+# 12 - llama.cpp
 
-Lessons 8-10 stayed in the ONNX world: ONNX files, ONNX Runtime, execution
+> **Builds on:** Lessons [3](03_model_formats.md), [6](06_execution_providers.md), [9](09_prefill_decode_kv_cache.md) · **You need:** llama.cpp; about 0.4 GB GGUF download · **Time:** about 60 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class API,RT,EP,MOD here
+    class APP,HW dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. What did graph optimization do to the [Lesson 11](11_onnx_runtime.md) MLP?  
+   *Rewrote 13 nodes into 3 fused nodes with identical output.*
+2. How does a language model's KV cache appear to ONNX Runtime?  
+   *As ordinary input and output tensors, `past_key_values` and `present`.*
+3. Why are session creation, first run, and warm run timed separately?  
+   *Each has a different one-time or per-request cost.*
+
+</details>
+
+Lessons 6-11 stayed in the ONNX world: ONNX files, ONNX Runtime, execution
 providers. llama.cpp is a separate, complete stack. It has its own model
 format (GGUF), its own tensor library (GGML), its own hardware backends, and
 its own token loop and server.
@@ -22,7 +54,7 @@ By the end of this lesson, you should be able to:
 1. place llama.cpp's components in the course's layer stack;
 2. explain what a GGUF file contains and read a quantization name such as
    `Q4_K_M`;
-3. explain layer offload (`-ngl`) and how it relates to Lesson 5's graph
+3. explain layer offload (`-ngl`) and how it relates to [Lesson 6](06_execution_providers.md)'s graph
    partitioning;
 4. name the settings that change results: context size, batch size, threads,
    offload, and KV-cache type;
@@ -66,7 +98,7 @@ flowchart TB
 
 Map it to the ONNX paths:
 
-| Layer | Foundry Local (Lesson 8) | llama.cpp |
+| Layer | Foundry Local ([Lesson 8](08_foundry_local.md)) | llama.cpp |
 |---|---|---|
 | API | SDK or OpenAI-compatible endpoint | `llama-server` OpenAI-compatible endpoint |
 | Token loop, KV cache | Foundry Local Core | libllama |
@@ -77,14 +109,14 @@ Map it to the ONNX paths:
 
 ## GGUF and quantization names
 
-Lesson 3 introduced GGUF. One file contains:
+[Lesson 3](03_model_formats.md) introduced GGUF. One file contains:
 
 - the weights, usually quantized;
 - the tokenizer vocabulary and rules;
 - the chat template; and
 - metadata: architecture, layer count, context length, and more.
 
-Compare that with Lesson 8's ONNX GenAI **directory** of separate files.
+Compare that with [Lesson 8](08_foundry_local.md)'s ONNX GenAI **directory** of separate files.
 
 Quantization names describe how weights are stored:
 
@@ -102,16 +134,16 @@ sensitive tensors. `_S`, `_M`, `_L` are small, medium, and large mixes.
 ### Same family, different artifact
 
 This lesson uses `Qwen/Qwen2.5-0.5B-Instruct-GGUF` at `Q4_K_M`, the same model
-family as Lessons 6 and 8. Its Hugging Face metadata lists a context length of
+family as Lessons [8](08_foundry_local.md) and [9](09_prefill_decode_kv_cache.md). Its Hugging Face metadata lists a context length of
 **8,192** tokens. The Foundry Local ONNX build of the same family lists
 **32,768** in `genai_config.json`.
 
-Same family, different format, quantization, and limits: Lesson 3's
-**same-task**, not same-model, comparison. Lesson 12 builds on this.
+Same family, different format, quantization, and limits: [Lesson 3](03_model_formats.md)'s
+**same-task**, not same-model, comparison. [Lesson 13](13_local_vs_cloud.md) builds on this.
 
 ## Layer offload: llama.cpp's partitioning
 
-ONNX Runtime partitions a graph **node by node** across EPs (Lesson 5).
+ONNX Runtime partitions a graph **node by node** across EPs ([Lesson 6](06_execution_providers.md)).
 llama.cpp partitions mainly **layer by layer**. `-ngl N` (`--n-gpu-layers`)
 puts N of the model's layers on the GPU; the rest stay on the CPU.
 
@@ -139,7 +171,7 @@ flowchart LR
 ```
 
 - `-ngl 99` means "as many as exist"; the log reports the real number.
-- **Partial offload adds a boundary** that every token crosses, like Lesson 5's
+- **Partial offload adds a boundary** that every token crosses, like [Lesson 6](06_execution_providers.md)'s
   copy nodes.
 - **Fallback exists here too.** The OpenCL documentation states that an
   operation the backend does not support runs on the CPU.
@@ -148,19 +180,21 @@ flowchart LR
 
 | Flag | Setting | Connects to |
 |---|---|---|
-| `-m` / `-hf` | Local GGUF file / Hugging Face repo and quantization | Lesson 3: artifact identity |
-| `-c` | Context size in tokens | Lesson 6: KV-cache memory |
-| `-ngl` | Layers offloaded to the GPU | Lesson 5: partitioning |
-| `-t` | CPU threads | Lesson 10: threads |
-| `-b`, `-ub` | Logical and physical batch size for prompt processing | Lesson 6: prefill chunking |
+| `-m` / `-hf` | Local GGUF file / Hugging Face repo and quantization | [Lesson 3](03_model_formats.md): artifact identity |
+| `-c` | Context size in tokens | [Lesson 9](09_prefill_decode_kv_cache.md): KV-cache memory |
+| `-ngl` | Layers offloaded to the GPU | [Lesson 6](06_execution_providers.md): partitioning |
+| `-t` | CPU threads | [Lesson 11](11_onnx_runtime.md): threads |
+| `-b`, `-ub` | Logical and physical batch size for prompt processing | [Lesson 9](09_prefill_decode_kv_cache.md): prefill chunking |
 | `-fa` | Flash attention: `on`, `off`, `auto` | Attention memory and speed |
-| `-ctk`, `-ctv` | KV-cache type for K and V, such as `f16` or `q8_0` | Lesson 6: cache precision |
+| `-ctk`, `-ctv` | KV-cache type for K and V, such as `f16` or `q8_0` | [Lesson 9](09_prefill_decode_kv_cache.md): cache precision |
 | `-dev` | Which backend devices to use | Device selection |
 
 Record every flag with every result. Two runs of "the same model" with
 different `-c`, `-ngl`, or `-ctk` are different experiments.
 
 ## llama.cpp on Snapdragon X2
+
+> **Last verified:** 2026-12-23. Tracked in [FACTS](FACTS.md) as F11 and F12; see [CURRENT_STATE](CURRENT_STATE.md) for changes.
 
 | Backend | Status | How to get it |
 |---|---|---|
@@ -205,9 +239,9 @@ talks to llama-server over HTTP:
 
 ## Step 1: Measure prefill and decode with `llama-bench`
 
-`llama-bench` runs two separate tests, which map directly to Lesson 6:
+`llama-bench` runs two separate tests, which map directly to [Lesson 9](09_prefill_decode_kv_cache.md):
 
-| Test | Flag | Lesson 6 phase |
+| Test | Flag | [Lesson 9](09_prefill_decode_kv_cache.md) phase |
 |---|---|---|
 | `pp N` — prompt processing | `-p N` | Prefill |
 | `tg N` — text generation | `-n N` | Decode |
@@ -219,7 +253,7 @@ downloads about 0.4 GB:
 llama-bench -hf Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M -p 512 -n 128 -ngl 0,99
 ```
 
-Example shape (placeholder values):
+**Example shape** (placeholder values):
 
 ```text
 | model   |   size | params | backend | ngl | test  |          t/s |
@@ -235,7 +269,7 @@ Read it:
 - **Each row is one phase on one placement.** `t/s` means prompt tokens per
   second for `pp`, generated tokens per second for `tg`.
 - **`± <sd>`** is the standard deviation over repetitions (5 by default).
-  llama-bench already applies Lesson 6's "repeat and summarize" rule.
+  llama-bench already applies [Lesson 9](09_prefill_decode_kv_cache.md)'s "repeat and summarize" rule.
 - llama-bench excludes tokenization and sampling. Its numbers are engine-only.
 
 Now add context depth. `-d 4096` fills the KV cache with 4,096 tokens before
@@ -245,7 +279,7 @@ each test:
 llama-bench -hf Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M -p 512 -n 128 -ngl 0,99 -d 0,4096
 ```
 
-Compare `tg128` at depth 0 and depth 4096. Lesson 6 predicts that decode
+Compare `tg128` at depth 0 and depth 4096. [Lesson 9](09_prefill_decode_kv_cache.md) predicts that decode
 slows as the cache grows.
 
 ## Step 2: Start the server and read its log
@@ -277,11 +311,11 @@ and look for the same facts.
 
 With `-ngl 0`, expect `offloaded 0/<n> layers to GPU`, or no offload line.
 
-Lesson 1's labels apply:
+[Lesson 1](01_what_is_inference.md)'s labels apply:
 
 | Claim | Classification | Evidence |
 |---|---|---|
-| The GPU is present | Observed (OS) | Lesson 1 hardware snapshot |
+| The GPU is present | Observed (OS) | [Lesson 1](01_what_is_inference.md) hardware snapshot |
 | The OpenCL backend initialized the Adreno GPU | Runtime-reported | `ggml_opencl: device:` line |
 | All layers were placed on the GPU | Runtime-reported | `offloaded <n>/<n> layers to GPU` |
 | Every operation ran on the GPU | **Unknown** | Unsupported operations run on the CPU; the log does not list them |
@@ -313,7 +347,7 @@ measured, using
 python .\lessons\scripts\reconcile_timings.py results\lesson11.jsonl
 ```
 
-Example shape (placeholder values):
+**Example shape** (placeholder values):
 
 ```text
 Record 1: llama-cpp / chat (cold)
@@ -347,7 +381,7 @@ Interpret it:
 - **Server `prompt_ms` is pure prefill** on llama.cpp's own clock.
 - **Client TTFT is longer.** The gap is everything else: HTTP, templating,
   tokenization, sampling, and streaming. On a local server it is usually small.
-  In Lesson 12, network time joins it.
+  In [Lesson 13](13_local_vs_cloud.md), network time joins it.
 - **`cache_n`** counts prompt tokens reused from an earlier request with the
   same prefix. Run the same command again: if `cache_n` is high, the server
   skipped most prefill. That second run is not comparable with the first.
@@ -368,7 +402,7 @@ Check the evidence first:
 Select-String -Path results\llama-server-gpu.log -Pattern 'ggml_opencl: device|offloaded'
 ```
 
-Documented example lines from llama.cpp's OpenCL guide, for a different
+**From documentation**: example lines from llama.cpp's OpenCL guide, for a different
 model:
 
 ```text
@@ -413,9 +447,9 @@ Reasoned answers:
 
 1. **`pp512`, most likely.** Prefill is parallel matrix work that suits the
    GPU. Decode reads all weights per token, so the gain is smaller and can even
-   reverse for a tiny model, as Lesson 6 showed for Foundry Local's variants.
+   reverse for a tiny model, as [Lesson 9](09_prefill_decode_kv_cache.md) showed for Foundry Local's variants.
 2. **A CPU↔GPU boundary every token**, with copies and synchronization, like
-   Lesson 5's partition boundaries. Partial offload can be slower than either
+   [Lesson 6](06_execution_providers.md)'s partition boundaries. Partial offload can be slower than either
    extreme.
 3. **About half the cache memory**, because 8-bit values replace 16-bit ones.
    Re-check output quality with the workload's correctness checks; cache
@@ -478,7 +512,7 @@ of `-hf ...`.
 
 ## Completion check
 
-You are ready for Lesson 12 when all of the following are true:
+You are ready for [Lesson 13](13_local_vs_cloud.md) when all of the following are true:
 
 - you can draw llama.cpp's stack and map each part to its ONNX-path
   counterpart;
@@ -499,5 +533,5 @@ Expected conclusion:
 > which I reconcile with client timings before attributing a difference to
 > hardware.
 
-Lesson 12 compares local paths with cloud inference, where the server's
+[Lesson 13](13_local_vs_cloud.md) compares local paths with cloud inference, where the server's
 hardware and runtime are hidden and the network joins the timing.

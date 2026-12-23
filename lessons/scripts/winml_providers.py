@@ -1,4 +1,4 @@
-"""Lesson 09: walk the Windows ML execution-provider lifecycle step by step.
+"""Lesson 10: walk the Windows ML execution-provider lifecycle step by step.
 
     1. Discover  - ask the Windows ML catalog which EPs fit this machine.
     2. Ready     - optionally download/install/prepare EPs (--ensure-ready).

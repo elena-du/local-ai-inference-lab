@@ -1,4 +1,4 @@
-"""Lesson 05: run the same bundled onnxruntime sample models through the real
+"""Lesson 06: run the same bundled onnxruntime sample models through the real
 QNN Execution Provider (Qualcomm Hexagon NPU / Adreno GPU), instead of
 DirectML.
 

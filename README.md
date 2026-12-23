@@ -20,25 +20,46 @@ MODEL REPRESENTATION / COMPILED ARTIFACT
 
 This repository is an interactive course and evidence-first benchmark harness for Windows local inference and cloud inference. Real systems may collapse layers, but an API, a runtime, an execution provider, a model file, and an NPU are not interchangeable concepts.
 
-## How to work through the lessons
+## The course
 
-Start with [Lesson 1](./lessons/01_what_is_inference.md) and read each lesson's
-concepts and examples first. In hands-on lessons, **Step 0** is your cue to
-open PowerShell and prepare the environment. From **Step 1** onward, run one
-command at a time and compare your results with the lesson's examples.
+Do [Setup](lessons/00_setup.md) once, then work through the lessons in order. Each lesson
+opens with what it builds on, what you need, a "you are here" map, and three
+warm-up questions. **Step 0** prepares PowerShell; from **Step 1**, run one
+command at a time and compare with the lesson's labelled outputs.
 
-## Start here
+| # | Lesson | Kind | Time |
+|---:|---|---|---:|
+| 0 | [Setup](lessons/00_setup.md) | Environments and the shared model | 30 min |
+| 1 | [What is inference?](lessons/01_what_is_inference.md) | Hands-on: run a model, read the hardware | 30 min |
+| 2 | [API vs runtime vs engine](lessons/02_api_vs_runtime_vs_engine.md) | Hands-on | 30 min |
+| 3 | [Model formats](lessons/03_model_formats.md) | Hands-on | 40 min |
+| 4 | [CPU, GPU, and NPU](lessons/04_cpu_gpu_npu.md) | Conceptual | 40 min |
+| 5 | [Memory and data movement](lessons/05_memory_and_data_movement.md) | Conceptual | 40 min |
+| 6 | [Execution providers](lessons/06_execution_providers.md) | Hands-on | 60 min |
+| 7 | [Windows AI APIs](lessons/07_windows_ai_apis.md) | Path: highest level | 30 min |
+| 8 | [Foundry Local](lessons/08_foundry_local.md) | Path: managed local models | 45 min |
+| 9 | [Prefill, decode, and KV cache](lessons/09_prefill_decode_kv_cache.md) | How LLMs generate | 60 min |
+| 10 | [Windows ML](lessons/10_windows_ml.md) | Path: ORT + EP catalog | 40 min |
+| 11 | [ONNX Runtime](lessons/11_onnx_runtime.md) | Path: lowest level | 45 min |
+| 12 | [llama.cpp](lessons/12_llama_cpp.md) | Path: separate stack | 60 min |
+| 13 | [Local vs cloud](lessons/13_local_vs_cloud.md) | Comparison | 45 min |
+| - | [Capstone](lessons/99_capstone.md) | Qualify one path end to end | 45 min |
 
-Install a native Python 3.11-3.13 build. Windows ML does not support Microsoft Store Python. On ARM64, use an ARM64 Python distribution.
+Lessons 1-6 build the vocabulary. Lessons 7-12 tour real inference paths from
+the top of the stack down. [Lesson 13](lessons/13_local_vs_cloud.md) and the capstone connect them.
+
+**Staying current.** Products change every few months; concepts do not.
+[CURRENT_STATE](lessons/CURRENT_STATE.md) holds today's status and the path decision guide,
+[FACTS](lessons/FACTS.md) tracks every volatile claim, and [update notes](lessons/updates/README.md) record what
+changed. Look-ups: [glossary](lessons/glossary.md), [quantization reference](lessons/reference_quantization.md).
+
+## Quick check
+
+After [Setup](lessons/00_setup.md):
 
 ```powershell
-py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-
 python -m local_ai_lab doctor
-python -m local_ai_lab hardware --output results\hardware.json
-python -m local_ai_lab runtimes
 python -m local_ai_lab explain windows-ml
 ```
 
@@ -56,7 +77,7 @@ python -m local_ai_lab explain windows-ml
 | llama.cpp | Portable native LLM engine | Mid-low; CLI/server/C API | llama.cpp/GGML | GGUF | CPU, GPU backends; experimental Hexagon | Build/flags/backend-dependent | Developer flags + backend | Developer | Yes | Portable quantized local LLMs |
 | Cloud inference | Remote managed service | High; HTTP/SDK | Provider-managed | Usually undisclosed | Provider-managed | Undisclosed unless provider reports it | Provider | Provider | No | Minimal local setup and elastic capacity |
 
-Use `python -m local_ai_lab explain <path>` for the full responsibility map.
+Use `python -m local_ai_lab explain <path>` for the full responsibility map. For **when** to use each path, see [CURRENT_STATE](lessons/CURRENT_STATE.md).
 
 ## Runnable paths
 
@@ -86,7 +107,7 @@ Cloud timings are client-observed and include transport, queueing, and service w
 
 ### ONNX Runtime and Windows ML
 
-Direct ORT is intentionally a tensor API, not a fake prompt API. Install `.[onnx]`, configure an ONNX path/provider, then use `OnnxRuntimeAdapter.run_tensors()` with model-specific preprocessing. Windows ML uses the same ORT programming model while adding Windows runtime servicing and execution-provider discovery/acquisition. See lessons 09 and 10.
+Direct ORT is intentionally a tensor API, not a fake prompt API. Install `.[onnx]`, configure an ONNX path/provider, then use `OnnxRuntimeAdapter.run_tensors()` with model-specific preprocessing. Windows ML uses the same ORT programming model while adding Windows runtime servicing and execution-provider discovery/acquisition. See lessons [10](lessons/10_windows_ml.md) and [11](lessons/11_onnx_runtime.md).
 
 For QNN qualification, use a static-shape quantized QDQ model and disable CPU fallback. Provider availability alone does not prove complete NPU offload.
 
@@ -94,7 +115,7 @@ For QNN qualification, use a static-shape quantized QDQ model and disable CPU fa
 
 ORT GenAI is a preview optional extra. Foundry Local is pre-release and may expose a native SDK or an in-process OpenAI-compatible endpoint. `doctor` explains which surface is available. Do not install conflicting Foundry SDK variants in one environment.
 
-Use isolated environments for native runtime distributions:
+Use isolated environments for native runtime distributions ([Setup](lessons/00_setup.md) creates all of them):
 
 ```powershell
 # Direct ORT + ORT GenAI
@@ -118,7 +139,7 @@ py -3.12 -m venv .venv-qnn
 `onnxruntime-qnn` ships as a plugin execution provider: it is not statically
 linked into `onnxruntime`, so it must be registered at runtime with
 `onnxruntime.register_execution_provider_library()` and targeted through a
-discovered `OrtEpDevice`, not a provider name string. See lesson 05 for the
+discovered `OrtEpDevice`, not a provider name string. See [lesson 6](lessons/06_execution_providers.md) for the
 hands-on walkthrough and the `qnn_placement.py` script.
 
 An installed Foundry SDK provides model lifecycle management, but this lab's benchmark adapter also requires its OpenAI-compatible endpoint:
@@ -128,7 +149,7 @@ $env:LOCAL_AI_LAB_FOUNDRY_BASE_URL = "http://127.0.0.1:<reported-port>/v1"
 ```
 
 Use the port reported by the Foundry Local process; do not assume a fixed port.
-`lessons\scripts\foundry_explore.py --run --serve` (Lesson 8) loads a model
+`lessons\scripts\foundry_explore.py --run --serve` ([Lesson 8](lessons/08_foundry_local.md)) loads a model
 variant and prints this line.
 
 ## Benchmarking
@@ -139,7 +160,7 @@ python -m local_ai_lab compare llama-cpp cloud --input results\benchmark.jsonl
 ```
 
 For a ready-made local baseline, `--config lesson12_local` benchmarks the
-Foundry Local CPU model through ORT GenAI (Lesson 12).
+Foundry Local CPU model through ORT GenAI ([Lesson 13](lessons/13_local_vs_cloud.md)).
 
 Raw JSONL is written before aggregation. The Markdown report keeps load, TTFT, decode, and end-to-end separate and displays correctness checks.
 
@@ -153,37 +174,13 @@ Raw JSONL is written before aggregation. The Markdown report keeps load, TTFT, d
 - `architecture.md`: design, dependency plan, methodology, and reference-machine support matrix.
 - `configs/`: independent device expectations, models, workloads, cloud, and benchmark plans.
 - `src/local_ai_lab/adapters/`: common interface and optional implementations.
-- `lessons/`: guided course with experiments.
+- `lessons/`: guided course with experiments, plus `CURRENT_STATE.md`, `FACTS.md`, and `updates/` for quarterly product changes.
+- `tools/check_course.py`: course checker for links, lesson references, and encoding.
 - `results/`: raw evidence and generated reports; generated files are ignored.
 
 ## Glossary
 
-- **API:** callable contract exposed to a developer.
-- **SDK:** tools, libraries, samples, and APIs for building against a platform.
-- **Framework:** higher-level structure coordinating application/model behavior.
-- **Runtime:** software that loads and executes model operations.
-- **Inference engine:** executor implementing model evaluation and often optimizations.
-- **Execution provider (EP):** ORT plugin that maps supported graph operators to a backend.
-- **Hardware backend:** implementation targeting CPU, GPU, NPU, or another compute API.
-- **Operator:** model operation such as matrix multiplication or attention.
-- **Graph:** connected operators and tensors describing computation.
-- **Tensor:** typed multidimensional array.
-- **Model format:** serialized representation and associated metadata/assets.
-- **ONNX:** portable computational graph/model representation.
-- **GGUF:** llama.cpp ecosystem format containing model tensors and metadata.
-- **Quantization:** representing values with lower precision to reduce size/work.
-- **Tokenizer:** converts text to/from token IDs.
-- **Prefill:** prompt processing that populates attention state.
-- **Decode:** iterative output-token generation.
-- **KV cache:** cached attention keys/values reused during decode.
-- **Context window:** maximum token history available to a model.
-- **Sampling:** selecting output tokens from model scores.
-- **CPU:** general-purpose processor.
-- **GPU:** parallel graphics/compute processor.
-- **NPU:** neural-processing accelerator.
-- **TOPS:** theoretical trillions of operations per second; not application throughput.
-- **TTFT:** client- or runtime-observed time to first output token.
-- **tokens/sec:** token throughput whose meaning depends on tokenizer and phase.
+See the [glossary](lessons/glossary.md), which also links each term to the lesson that explains it.
 
 ## Evidence rules
 

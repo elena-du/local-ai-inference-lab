@@ -1,8 +1,41 @@
-# 06 - Prefill, decode, and KV cache
+# 09 - Prefill, decode, and KV cache
 
-Lessons 1-5 treated a model as one graph that turns inputs into outputs. A
-language model is different: it produces text **one token at a time**, by
-running the model again and again.
+> **Builds on:** Lessons [5](05_memory_and_data_movement.md), [6](06_execution_providers.md), [8](08_foundry_local.md) · **You need:** `.venv`, `.venv-foundry`, the shared model; 0.7 GB for the GPU variant · **Time:** about 60 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class RT here
+    class APP,API,EP,HW,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. What is the difference between a Foundry Local alias and a variant?  
+   *An alias names a model family; a variant is one build for one EP and device.*
+2. What changed in the catalog after EPs were registered?  
+   *More variants appeared: NPU and GPU builds became available.*
+3. Why does a decode step read memory more than it computes?  
+   *It reads every weight to produce one token ([Lesson 5](05_memory_and_data_movement.md)).*
+
+</details>
+
+Most lessons so far treated a model as one call that turns inputs into
+outputs, like the sample graphs in [Lesson 6](06_execution_providers.md). A language model is different: it
+produces text **one token at a time**, by running the model again and again.
+[Lesson 1](01_what_is_inference.md) and [Lesson 8](08_foundry_local.md) ran one as a black box; this lesson opens it up.
 
 That loop has two phases with very different costs:
 
@@ -31,8 +64,8 @@ By the end of this lesson, you should be able to:
 7. explain why the NPU variant of a model ships separate prefill and decode
    graphs.
 
-This lesson runs a NumPy-only demonstration and a real 0.5-billion-parameter
-model. Step 2 downloads about 0.8 GB through Foundry Local.
+This lesson runs a NumPy-only demonstration and the 0.5-billion-parameter
+model from [Setup](00_setup.md).
 
 ## The token loop
 
@@ -67,8 +100,43 @@ flowchart LR
 ```
 
 The runtime or orchestration layer owns this loop: Foundry Local Core, ORT
-GenAI, llama.cpp, or a cloud service (Lesson 2). Plain ONNX Runtime does not;
+GenAI, llama.cpp, or a cloud service ([Lesson 2](02_api_vs_runtime_vs_engine.md)). Plain ONNX Runtime does not;
 it runs one graph call when asked.
+
+### Worked example: one sentence
+
+Prompt: `The capital of France is`. Token IDs and choices below are
+illustrative.
+
+| Step | Who acts | What happens |
+|---|---|---|
+| 1. Tokenize | Orchestrator (e.g. ORT GenAI) | `"The capital of France is"` → `[450, 7483, 315, 9822, 374]` |
+| 2. Prefill | Graph executor (e.g. ONNX Runtime) | Runs the model on all 5 tokens; returns **logits** (a score for every vocabulary token) and the first KV cache |
+| 3. Sample | Orchestrator | Picks ` Paris` from the logits |
+| 4. Decode | Graph executor | Runs the model on ` Paris` plus the cache; returns new logits and an updated cache |
+| 5. Repeat | Both | Picks `.`, then a stop token |
+| 6. Detokenize | Orchestrator | `[..., Paris, .]` → `"The capital of France is Paris."` |
+
+The graph executor never chooses ` Paris`. It produces scores; the
+orchestrator chooses.
+
+### Sampling: how a token is chosen
+
+The model returns logits, not a word. **Sampling** turns them into one token:
+
+| Setting | Effect |
+|---|---|
+| Greedy, or `temperature: 0` | Always pick the highest score: repeatable |
+| `temperature` above 0 | Spread the choice across more tokens: more varied |
+| `top_k`, `top_p` | Only consider the top candidates |
+| `seed` | Make random choices repeatable |
+
+Sampling settings change both the text and the timing, so comparisons keep
+them fixed. The lab's workloads use `temperature: 0.0` and `seed: 42`.
+
+> **Two meanings of "decode."** A **decode step** runs the model for the next
+> token. **Detokenizing**, sometimes also called decoding, turns token IDs back
+> into text. This lesson always means the first.
 
 ## Two phases, two bottlenecks
 
@@ -81,7 +149,7 @@ it runs one graph call when asked.
 | Grows with | Prompt length | Answer length, and context length |
 | User feels it as | Wait before the first word | Speed of streaming words |
 
-Why the limits differ (Lesson 4):
+Why the limits differ ([Lesson 5](05_memory_and_data_movement.md)):
 
 - In **prefill**, the device reads each weight once and applies it to hundreds
   or thousands of tokens. That is large, parallel matrix math, the work GPUs and
@@ -127,7 +195,7 @@ KV bytes per token = 2 (K and V) × layers × KV heads × head size × bytes per
 
 ### Calculate it for a real model
 
-The model used in Step 2 ships a `genai_config.json` (Lesson 3) containing:
+The model used in Step 2 ships a `genai_config.json` ([Lesson 3](03_model_formats.md)) containing:
 
 ```json
 "head_size": 64,
@@ -143,7 +211,7 @@ The model used in Step 2 ships a `genai_config.json` (Lesson 3) containing:
 | 32,768-token context (model maximum) | 384 MiB | 768 MiB |
 
 The config does not state the cache data type, so the right column choice is
-**unknown** until runtime evidence shows it. (Lesson 10, Step 4 reads the
+**unknown** until runtime evidence shows it. ([Lesson 11](11_onnx_runtime.md), Step 4 reads the
 graph's inputs and finds that this model's CPU variant uses FP32.) Either way,
 a full context window can approach the size of this small model's own weights.
 Long context costs
@@ -191,7 +259,7 @@ Two cautions:
 
 ## How NPUs handle the two phases
 
-Lesson 5 showed that the QNN HTP path needs **static shapes**. Prefill and
+[Lesson 6](06_execution_providers.md) showed that the QNN HTP path needs **static shapes**. Prefill and
 decode have different shapes: prefill has many tokens, decode has one. A
 compiled NPU graph cannot change shape at runtime.
 
@@ -224,30 +292,23 @@ flowchart LR
 - Prompts are processed in fixed 64-token windows so the prefill shape never
   changes.
 - The folder also contains `context_ctx_qnn.bin`, a precompiled **EP context**
-  (Lesson 5) so the graph is not recompiled at every load.
+  ([Lesson 6](06_execution_providers.md)) so the graph is not recompiled at every load.
 
 CPU and GPU variants of the same model use one `model.onnx` with dynamic shapes
 for both phases.
 
 ## Step 0: Prepare your PowerShell environment
 
-Open PowerShell in the `local-ai-inference-lab` folder. Step 1 and Step 3 use
-`.venv` with the ONNX and GenAI extras:
+This lesson needs `.venv` and `.venv-foundry`, plus the shared model, all
+created in [Setup](00_setup.md). Open PowerShell in the `local-ai-inference-lab` folder and
+activate `.venv`:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[onnx,genai]"
 ```
 
-Step 2 uses `.venv-foundry` as a convenient source of a ready-to-run model.
-Create it if you have not already:
-
-```powershell
-py -3.12 -m venv .venv-foundry
-.\.venv-foundry\Scripts\python.exe -m pip install -e ".[foundry]"
-```
-
-Lesson 8 explains Foundry Local in detail. Here, it only supplies the model.
+Step 2 calls `.venv-foundry` directly. Foundry Local is only the model source
+here; you met it in [Lesson 8](08_foundry_local.md).
 
 ## Step 1: See the KV cache in a toy model
 
@@ -263,7 +324,7 @@ matters. It times:
 python .\lessons\scripts\kv_cache_demo.py
 ```
 
-Recorded output (Snapdragon X2 Elite):
+**Recorded** (Snapdragon X2 Elite):
 
 ```text
 Prompt tokens            : 1024
@@ -310,13 +371,13 @@ What changed:
 Foundry Local and asks the **same question** with longer and longer prompts. It
 repeats a filler sentence before the question, so only prompt length changes.
 
-Run the CPU variant first. The first run downloads the model:
+Run the CPU variant first. It uses the shared model from [Setup](00_setup.md):
 
 ```powershell
 .\.venv-foundry\Scripts\python.exe .\lessons\scripts\prefill_decode.py --device CPU
 ```
 
-Recorded output:
+**Recorded**:
 
 ```text
 Model   : qwen2.5-0.5b-instruct-generic-cpu:4
@@ -329,7 +390,7 @@ Prompt words Prompt tokens  TTFT median  Decode chunks/s
         4814          6447      73.228s              6.5
 ```
 
-Then the GPU variant:
+Then the GPU variant. Its first run downloads the GPU build (about 0.7 GB):
 
 ```powershell
 .\.venv-foundry\Scripts\python.exe .\lessons\scripts\prefill_decode.py --device GPU
@@ -438,7 +499,7 @@ the baseline.
 4. A conversation grows to 30,000 tokens. Name two costs that grow, other than
    prefill time.
 
-Recorded answers:
+**Recorded** answers:
 
 1. **Prefill roughly doubles** (Step 3: prefill rate stayed constant).
    **Decode rate stays similar** at short context; it falls only as the
@@ -485,13 +546,13 @@ several samples, and keep cold and warm runs separate.
 ### `prefill_decode.py` fails to download the model
 
 Foundry Local needs network access for its catalog and the first download.
-Later runs use the cache. Lesson 8 covers the catalog and cache in detail.
+Later runs use the cache. See [Setup](00_setup.md) and [Lesson 8](08_foundry_local.md).
 
 ### `run --runtime ort-genai` says the model directory was not found
 
 `qwen_0_5b_cpu.yaml` points at Foundry Local's default cache under
-`~\.local_ai_lab`. Run Step 2 first, or edit `path:` to the folder that
-contains `genai_config.json`.
+`~\.local_ai_lab`. Complete the model step in [Setup](00_setup.md), or edit `path:` to the
+folder that contains `genai_config.json`.
 
 ### `Unknown workload 'long-context'`
 
@@ -505,7 +566,7 @@ That is the result. Stop it with `Ctrl+C`, or pass fewer sizes:
 
 ## Completion check
 
-You are ready for Lesson 7 when all of the following are true:
+You are ready for [Lesson 10](10_windows_ml.md) when all of the following are true:
 
 - you can draw the token loop and mark where prefill, decode, and the KV cache
   appear;
@@ -525,5 +586,5 @@ Expected conclusion:
 > the first token measures decode. Devices can rank differently in each phase,
 > so I measure both before choosing.
 
-Lesson 7 moves to the highest level of abstraction on Windows: task-specific
-Windows AI APIs, where Windows owns the model, the loop, and the device.
+[Lesson 10](10_windows_ml.md) goes one layer below Foundry Local: Windows ML, the component that
+discovered and registered the execution providers [Lesson 8](08_foundry_local.md) used.

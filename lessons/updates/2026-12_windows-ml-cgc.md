@@ -1,17 +1,17 @@
-# 13 - Where is Windows ML today (December 2026)
+# Update note, December 2026: Windows ML adds a second engine
 
-Lesson 9 described Windows ML as **ONNX Runtime plus a catalog of execution
+[Lesson 10](../10_windows_ml.md) described Windows ML as **ONNX Runtime plus a catalog of execution
 providers**. That is still true, and it is still the production path. But
 since October 2026, Windows ML has grown a second engine and three new API
 layers, announced in previews and presented at Microsoft Ignite 2026
 (BRK388, *Build and deploy local AI at scale across enterprise PCs with
 Windows ML*).
 
-This lesson is a **dated snapshot**. It maps what exists today, marks what is
+This note is a **dated snapshot**. It maps what exists today, marks what is
 production-ready, and ends with a decision guide that uses every lesson in the
 course.
 
-The key idea of this lesson is:
+The key idea of this note is:
 
 > Windows ML now has **two engines**: ONNX Runtime (generally available) and
 > the new DirectX Compute Graph Compiler, CGC (experimental). The way you
@@ -21,7 +21,7 @@ The key idea of this lesson is:
 
 ## Goals
 
-By the end of this lesson, you should be able to:
+By the end of this note, you should be able to:
 
 1. name the two Windows ML engines and the four ways to call Windows ML;
 2. say which parts are generally available and which are experimental;
@@ -31,12 +31,12 @@ By the end of this lesson, you should be able to:
 6. choose a starting path for a scenario across the whole course; and
 7. check whether this snapshot is still current.
 
-This lesson is mostly conceptual. Step 1 inspects your installed Windows ML
+This note is mostly conceptual. Step 1 inspects your installed Windows ML
 version.
 
 ## Sources and date
 
-This lesson is based on public sources, read on 23 December 2026:
+This note is based on public sources, read on 23 December 2026:
 
 - Ignite 2026 session BRK388 (recording and session summary);
 - *Embracing MLIR in Windows ML: Windows-native inferencing built on DX CGC*,
@@ -47,7 +47,7 @@ This lesson is based on public sources, read on 23 December 2026:
   and execution providers.
 
 Experimental APIs change quickly. Re-check the sources before relying on a
-detail; the last section shows how.
+detail; [FACTS](../FACTS.md) lists them.
 
 ## Windows ML today: one map
 
@@ -55,7 +55,7 @@ detail; the last section shows how.
 flowchart TB
     subgraph API["How your app calls Windows ML"]
         direction LR
-        ORTAPI["ONNX Runtime APIs<br/>GA · Lessons 9-10"]
+        ORTAPI["ONNX Runtime APIs<br/>GA · Lessons 10-11"]
         CGEP["ONNX Runtime + CG EP<br/>experimental"]
         RT["Runtime API<br/>experimental"]
         TASK["Task APIs + WinMLServer<br/>experimental"]
@@ -97,7 +97,7 @@ Green is generally available. Yellow is experimental.
 
 | Layer | What it is | Status | You write |
 |---|---|---|---|
-| **ONNX Runtime APIs** | The path from Lessons 9-10: Windows-supported ORT, plus vendor EPs from the catalog | **Generally available** | ORT session code |
+| **ONNX Runtime APIs** | The path from Lessons 10-11: Windows-supported ORT, plus vendor EPs from the catalog | **Generally available** | ORT session code |
 | **CG EP** (`WinMLCGExecutionProvider`) | An ORT execution provider that hands an ONNX model to CGC | Experimental, 2.9.42 | Your existing ORT code, plus one EP |
 | **Runtime API** | Windows-native inference API: models, execution targets, multi-stage pipelines | Experimental | C++ or Python; C# through a temporary wrapper |
 | **Task APIs** | Text generation, chat completion, speech recognition, and decision over a model **you** supply | Experimental | A few lines; Windows ML runs the token loop |
@@ -135,11 +135,11 @@ Connect it to earlier lessons:
 
 | CGC idea | Closest idea you already know |
 |---|---|
-| CGIR, one representation for all GPUs | ONNX as a portable graph (Lesson 3) |
-| Vendor compiler backend | A compiling EP such as QNN (Lesson 5) |
-| Shared fallback shaders | CPU fallback (Lesson 5), but on the GPU |
-| Compiled artifact `.oir` (device-specific) or `.mlirbc` (portable) | EP context models (Lessons 5 and 8) |
-| Program cache for the first session | Session creation cost (Lesson 10) |
+| CGIR, one representation for all GPUs | ONNX as a portable graph ([Lesson 3](../03_model_formats.md)) |
+| Vendor compiler backend | A compiling EP such as QNN ([Lesson 6](../06_execution_providers.md)) |
+| Shared fallback shaders | CPU fallback ([Lesson 6](../06_execution_providers.md)), but on the GPU |
+| Compiled artifact `.oir` (device-specific) or `.mlirbc` (portable) | EP context models (Lessons [6](../06_execution_providers.md) and [8](../08_foundry_local.md)) |
+| Program cache for the first session | Session creation cost ([Lesson 11](../11_onnx_runtime.md)) |
 
 Today's limits, from Microsoft Learn:
 
@@ -152,7 +152,7 @@ Today's limits, from Microsoft Learn:
   `ERROR_NOT_SUPPORTED`, run slowly, or give different results.
 
 The validated LLM list includes **Qwen2.5-0.5B-Instruct**, the model family
-used in Lessons 6, 8, 11, and 12.
+used in Lessons [8](../08_foundry_local.md), [9](../09_prefill_decode_kv_cache.md), [12](../12_llama_cpp.md), and [13](../13_local_vs_cloud.md).
 
 ## How each file format reaches hardware
 
@@ -199,27 +199,27 @@ Two facts change how you plan:
 
 ## The load call chooses the engine
 
-In Lesson 5, ONNX Runtime **silently** moved unsupported nodes to the CPU. The
+In [Lesson 6](../06_execution_providers.md), ONNX Runtime **silently** moved unsupported nodes to the CPU. The
 new Windows ML paths behave differently:
 
 > Windows ML doesn't choose among engines for you and never falls back from one
 > to another. A model that a path doesn't support fails instead of falling
 > back. (Microsoft Learn, Task APIs)
 
-| | ORT path (Lessons 5, 9) | Task and Runtime APIs |
+| | ORT path (Lessons [6](../06_execution_providers.md) and [10](../10_windows_ml.md)) | Task and Runtime APIs |
 |---|---|---|
 | Unsupported operation | Silently runs on the CPU EP, unless you disable fallback | Inside CGC: shared GPU fallback. Never moves to another engine |
 | Unsupported model | Usually still runs, partly on the CPU | Fails to load, for example with `ERROR_NOT_SUPPORTED` |
 | Device choice | EP order or `add_provider_for_devices` | Execution target: CPU, GPU, NPU, or a specific adapter |
 | Evidence of placement | Profile; fallback disabled | Load success on the chosen target; stage diagnostics; PIX |
 
-This is Lesson 5's `disable_cpu_ep_fallback` made the default: a failure tells
+This is [Lesson 6](../06_execution_providers.md)'s `disable_cpu_ep_fallback` made the default: a failure tells
 you the truth instead of hiding it.
 
 The Runtime API also makes placement explicit. You create an **execution
 target** and give each pipeline stage one. Reusing a target keeps stages
 together; using different targets makes the copy boundary visible, which is
-Lesson 5's partition boundary made explicit by design.
+[Lesson 6](../06_execution_providers.md)'s partition boundary made explicit by design.
 
 ## What this means on the Snapdragon X2 reference machine
 
@@ -227,13 +227,13 @@ Combine this course's measurements with today's support statements:
 
 | Path | Evidence from this course | Status for this machine today |
 |---|---|---|
-| ORT APIs + DirectML GPU | `sigmoid` ran with fallback disabled (Lesson 9) | Works; DirectML is now labelled legacy |
-| ORT APIs + WebGPU EP (via Foundry Local) | GPU variant ran; fast long prefill (Lessons 6, 8) | Works; WebGPU EP is no longer experimental from Windows ML 2.5.96 |
-| ORT APIs + catalog QNN EP (NPU) | Crashed at session creation (Lessons 8, 9) | QNN EP requirements list X1 Elite and X1 Plus, not X2. Re-test after EP updates |
-| pip `onnxruntime-qnn` (NPU) | Ran with fallback disabled (Lesson 5) | Works, outside Windows ML's catalog |
+| ORT APIs + DirectML GPU | `sigmoid` ran with fallback disabled ([Lesson 10](../10_windows_ml.md)) | Works; DirectML is now labelled legacy |
+| ORT APIs + WebGPU EP (via Foundry Local) | GPU variant ran; fast long prefill (Lessons [8](../08_foundry_local.md) and [9](../09_prefill_decode_kv_cache.md)) | Works; WebGPU EP is no longer experimental from Windows ML 2.5.96 |
+| ORT APIs + catalog QNN EP (NPU) | Crashed at session creation (Lessons [8](../08_foundry_local.md) and [10](../10_windows_ml.md)) | QNN EP requirements list X1 Elite and X1 Plus, not X2. Re-test after EP updates |
+| pip `onnxruntime-qnn` (NPU) | Ran with fallback disabled ([Lesson 6](../06_execution_providers.md)) | Works, outside Windows ML's catalog |
 | CGC on the Adreno GPU | Not tested | Experimental; vendor acceleration first on NVIDIA, so expect the shared fallback path |
 | CGC on the NPU | — | Not available yet: NPU is in progress |
-| Task APIs, llama.cpp loader | Not tested | llama.cpp's OpenCL backend supports Adreno X2 (Lesson 11) |
+| Task APIs, llama.cpp loader | Not tested | llama.cpp's OpenCL backend supports Adreno X2 ([Lesson 12](../12_llama_cpp.md)) |
 
 Label it honestly: on this machine, **CGC acceleration is unknown**, and the
 NPU through Windows ML is **observed to fail** with the current catalog QNN
@@ -248,7 +248,7 @@ version in the lab's Windows ML environment:
 .\.venv-winml\Scripts\python.exe -c "import importlib.metadata as m; print([(d.metadata['Name'], d.version) for d in m.distributions() if 'onnx' in d.metadata['Name'].lower() or 'wasdk' in d.metadata['Name'].lower()])"
 ```
 
-Recorded on the reference machine:
+**Recorded** on the reference machine:
 
 ```text
 [('onnxruntime-windowsml', '1.25.2.202605110140'), ('wasdk-Microsoft.Windows.AI.MachineLearning', '2.3.0'), ('wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap', '2.3.0')]
@@ -257,66 +257,23 @@ Recorded on the reference machine:
 Interpret it:
 
 - `wasdk-Microsoft.Windows.AI.MachineLearning` **2.3.0** is the generally
-  available ORT path from Lesson 9.
+  available ORT path from [Lesson 10](../10_windows_ml.md).
 - It does **not** contain the Runtime API, Task APIs, CG EP, or CGC. Microsoft
   Learn notes that changing only the package version number does not enable
   them.
 - To experiment, Microsoft publishes Python wheels with the
   [Windows ML 2.9.42 experimental release](https://github.com/microsoft/WindowsML/releases/tag/v2.9.42-experimental).
   Install them in a **separate** environment, such as `.venv-winml-exp`, so
-  Lesson 9 keeps working. This step was not recorded on the reference machine.
+  [Lesson 10](../10_windows_ml.md) keeps working. This step was not recorded on the reference machine.
 
 ## Step 2: Choose a path
 
-Start from what you have and what you need:
-
-```mermaid
-flowchart TB
-    Q0{"Do you need your<br/>own model?"}
-    WAI["Windows AI APIs<br/>Lesson 7"]
-    Q1{"Shipping to<br/>production now?"}
-    Q2{"Model format?"}
-    Q3{"Want models<br/>by catalog name?"}
-    FL["Foundry Local<br/>Lesson 8"]
-    ORTP["Windows ML<br/>ONNX Runtime APIs<br/>Lessons 9-10"]
-    LC["llama.cpp<br/>Lesson 11"]
-    TASKP["Windows ML Task APIs<br/>or WinMLServer"]
-    RTP["Windows ML Runtime API<br/>or CG EP"]
-
-    Q0 -- "no, a standard task" --> WAI
-    Q0 -- "yes" --> Q1
-    Q1 -- "yes" --> Q3
-    Q3 -- "yes" --> FL
-    Q3 -- "no, my ONNX" --> ORTP
-    Q3 -- "no, my GGUF" --> LC
-    Q1 -- "no, exploring" --> Q2
-    Q2 -- "SafeTensors or GGUF LLM" --> TASKP
-    Q2 -- "ONNX, want CGC" --> RTP
-
-    classDef ga fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px
-    classDef exp fill:#fef3c7,stroke:#d97706,color:#451a03,stroke-width:2px
-    class WAI,FL,ORTP,LC ga
-    class TASKP,RTP exp
-```
-
-The green paths are usable in production; check each product's own support
-terms. The yellow paths are experimental.
-
-| If you… | Start with | Because | Lessons |
-|---|---|---|---|
-| Need a standard task and accept a Windows-owned model | Windows AI APIs | No model to ship; readiness-gated | 7 |
-| Want local LLMs by name, managed downloads and variants | Foundry Local | Catalog picks a variant per device | 8 |
-| Ship your own ONNX model to production on mixed hardware | Windows ML ONNX Runtime APIs | GA; vendor EPs installed and updated by Windows | 5, 9, 10 |
-| Need the same code on Windows, Linux, and macOS | ONNX Runtime directly, or llama.cpp | Cross-platform | 10, 11 |
-| Want to try a Hugging Face SafeTensors or GGUF LLM on the GPU | Windows ML Task APIs | No conversion; token loop included | 13 |
-| Have OpenAI SDK code and want a local model behind it | WinMLServer, Foundry Local, or llama-server | All three expose an OpenAI-compatible endpoint | 8, 11, 13 |
-| Have ORT code and want to try CGC | ORT + CG EP | One added EP; measure against the Runtime API | 10, 13 |
-| Build a Windows-only multi-model pipeline with explicit placement | Windows ML Runtime API | Execution targets per stage; zero-copy inputs | 13 |
-| Need a model larger than the device can hold | Cloud | Capacity | 12 |
+The decision guide that started in this note now lives in
+[CURRENT_STATE](../CURRENT_STATE.md), where it is kept current each quarter.
 
 ## Exercise: predict, then verify
 
-Predict each result from this lesson's tables.
+Predict each result from this note's tables.
 
 1. You load a GGUF file with the Task API's default loader, but its
    architecture is not supported by CGC. What happens?
@@ -337,9 +294,9 @@ Answers from the documentation (not recorded on the reference machine):
    Task APIs.
 3. **Yes, through the shared fallback path,** probably slower. Measure it.
 4. **The ONNX Runtime APIs,** the only generally available Windows ML path,
-   qualified per device with Lesson 9's EP lifecycle.
-5. **None is proven.** The catalog QNN EP crashed (Lesson 9), and CGC does not
-   support NPUs yet. The pip QNN path from Lesson 5 works, outside Windows ML.
+   qualified per device with [Lesson 10](../10_windows_ml.md)'s EP lifecycle.
+5. **None is proven.** The catalog QNN EP crashed ([Lesson 10](../10_windows_ml.md)), and CGC does not
+   support NPUs yet. The pip QNN path from [Lesson 6](../06_execution_providers.md) works, outside Windows ML.
 
 ## Common mistakes
 
@@ -351,7 +308,7 @@ Runtime still the production engine.
 ### "Windows ML runs GGUF now, so I can drop llama.cpp"
 
 GGUF works through experimental Task APIs, on the GPU, for validated models.
-llama.cpp (Lesson 11) remains the broadest GGUF engine, and Windows ML can even
+llama.cpp ([Lesson 12](../12_llama_cpp.md)) remains the broadest GGUF engine, and Windows ML can even
 call it through its own loader.
 
 ### "CGC will fall back to the CPU like ORT"
@@ -370,21 +327,12 @@ Store apps. Plan the production path separately.
 
 ## Keep this snapshot current
 
-Re-check these before you rely on this lesson:
-
-| Check | Where |
-|---|---|
-| Is the Runtime API, Task API, or CG EP still experimental? | Microsoft Learn: Windows ML Runtime API overview, Task APIs overview |
-| Which GPUs have CGC vendor acceleration? Does CGC support NPUs yet? | Microsoft Learn: *The CGC backend in Windows ML*, recommended hardware |
-| Which models are validated? | Same page, recommended models |
-| Does the catalog QNN EP support Snapdragon X2? | Microsoft Learn: Windows ML execution providers; Windows ML EP releases wiki |
-| What is the latest Windows ML release? | <https://github.com/microsoft/WindowsML/releases> |
-
-Then re-run Lesson 9, Step 4, to see whether the NPU result changed.
+Every volatile fact in this note is tracked, with its source and the date it was
+last verified, in [FACTS](../FACTS.md). Re-check them at each quarterly update.
 
 ## Completion check
 
-You have completed this lesson when all of the following are true:
+You have absorbed this note when all of the following are true:
 
 - you can name Windows ML's two engines and four calling layers, and mark
   which are generally available;
@@ -393,7 +341,7 @@ You have completed this lesson when all of the following are true:
   cross-engine fallback;
 - you can state CGC's current hardware limits and what they mean for the
   reference machine;
-- you used the decision guide to choose a path for a scenario; and
+- you used the [decision guide](../CURRENT_STATE.md) to choose a path for a scenario; and
 - you know which sources to re-check, and when.
 
 Expected conclusion:

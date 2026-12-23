@@ -1,12 +1,50 @@
 # 08 - Foundry Local
 
-Lesson 7 showed a path where Windows owns the model. Lesson 6 used a path where
-you own the model folder and the runtime. Foundry Local sits between them.
+> **Builds on:** Lessons [2](02_api_vs_runtime_vs_engine.md), [3](03_model_formats.md), [6](06_execution_providers.md), [7](07_windows_ai_apis.md) · **You need:** `.venv-foundry`; about 1.5 GB of downloads · **Time:** about 45 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class API,RT,MOD here
+    class APP,EP,HW dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. What are the three steps of the Windows AI readiness pattern?  
+   *`GetReadyState`, then `EnsureReadyAsync` if needed, then `CreateAsync`.*
+2. Can an app choose which device runs a Windows AI API?  
+   *No. Windows selects it per API.*
+3. Why does the QNN HTP path need statically quantized, static-shape models?  
+   *It compiles a fixed graph for integer NPU hardware.*
+
+</details>
+
+[Lesson 7](07_windows_ai_apis.md) showed a path where Windows owns the model. Later lessons hand you the
+model folder and the runtime yourself (ORT GenAI in [Lesson 9](09_prefill_decode_kv_cache.md), ONNX Runtime in
+[Lesson 11](11_onnx_runtime.md)). Foundry Local sits between them.
 
 You choose a model **by name** from a catalog. Foundry Local finds the files
 built for your hardware, downloads and caches them, loads them, and runs the
 token loop. It exposes the result through a Python SDK or an
 OpenAI-compatible local endpoint.
+
+> **Two terms used before they are fully explained.** A language model writes
+> one token (a word piece) at a time; repeating "predict the next token" until
+> the answer is done is the **token loop**. **TTFT**, time to first token, is
+> how long you wait before the first word appears. [Lesson 9](09_prefill_decode_kv_cache.md) opens up both.
 
 The key idea of this lesson is:
 
@@ -24,7 +62,7 @@ By the end of this lesson, you should be able to:
 3. explain how registered execution providers change which variants exist;
 4. select a variant for a specific device and confirm the selection;
 5. run a model through the SDK and measure load time and TTFT;
-6. inspect a cached variant on disk and connect its files to Lessons 3, 5,
+6. inspect a cached variant on disk and connect its files to Lessons [3](03_model_formats.md) and [6](06_execution_providers.md),
    and 6;
 7. expose a loaded model as an OpenAI-compatible endpoint for the lab; and
 8. interpret a provider crash as a result, not a detail to hide.
@@ -63,9 +101,102 @@ flowchart LR
     class EPS,CAT,SEL,CACHE,CORE fl
 ```
 
-Lesson 2 introduced the two SDK packages. This lab uses
-`foundry-local-sdk-winml`, which gets execution providers through Windows ML
-(Lesson 9).
+### Two SDK packages
+
+Foundry Local provides two Python packages. They expose the same high-level API
+but install different native components and manage execution providers
+differently:
+
+| Variant | Python package | Platform | How execution providers are supplied |
+|---|---|---|---|
+| Standard, cross-platform | `foundry-local-sdk` | Windows, Linux, and macOS on Apple silicon | Foundry Local Core directly registers the backends packaged for that platform, such as CPU, WebGPU, or CUDA where supported |
+| Windows ML | `foundry-local-sdk-winml` | Windows only | Windows ML discovers, acquires, registers, and services compatible EPs for the Windows device |
+
+The application code at the top remains similar:
+
+```text
+Application
+  |
+  +--> Foundry Local Python API
+         - select, download, load, and run a catalog model
+```
+
+The architecture below the API differs.
+
+**Standard cross-platform path:**
+
+```text
+Application
+  |
+foundry-local-sdk
+  |
+Foundry Local Core
+  |
+ONNX Runtime
+  |
+Core-registered EP packaged for the platform
+  |
+CPU, GPU, or another supported device
+```
+
+Foundry Local ships the native Core and runtime dependencies appropriate for the
+operating system. Core registers the packaged backend directly with ORT. This
+design provides one Foundry Local programming model across Windows, Linux, and
+macOS, although the available backends differ by platform.
+
+**Windows ML path:**
+
+```text
+Application
+  |
+foundry-local-sdk-winml
+  |
+Foundry Local Core for Windows ML
+  |
+ONNX Runtime with Windows ML integration
+  |
+EP acquired and registered by Windows ML
+  |
+CPU, GPU, or NPU
+```
+
+Windows ML is the Windows-specific platform layer. It discovers EPs compatible
+with the machine's hardware, acquires and registers them, and coordinates
+runtime and driver compatibility. This path is useful when a Windows
+application needs Windows-managed access to vendor CPU, GPU, or NPU
+acceleration.
+
+In both paths, Foundry Local Core still manages the catalog model, tokenization,
+generation, and lifecycle. ORT still executes the model graph. The difference
+is who supplies and manages the hardware-specific EP layer.
+
+The two packages use different native Core distributions and must not be
+installed in the same Python environment. Use separate virtual environments if
+you need to compare them:
+
+```powershell
+# Standard cross-platform variant
+py -3.12 -m venv .venv-foundry-standard
+.\.venv-foundry-standard\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv-foundry-standard\Scripts\python.exe -m pip install foundry-local-sdk
+
+# Windows ML variant
+py -3.12 -m venv .venv-foundry-winml
+.\.venv-foundry-winml\Scripts\python.exe -m pip install -e ".[foundry]"
+```
+
+In this repository, the `foundry` extra installs
+`foundry-local-sdk-winml`. Installing an SDK only establishes software
+readiness; runtime evidence is still required to prove which EP and device
+executed a model.
+
+For current platform and package details, see the official
+[Foundry Local architecture](https://learn.microsoft.com/azure/foundry-local/concepts/foundry-local-architecture)
+and
+[SDK reference](https://learn.microsoft.com/azure/foundry-local/reference/reference-sdk-current).
+
+This lab uses `foundry-local-sdk-winml`, which gets execution providers through
+Windows ML ([Lesson 10](10_windows_ml.md)).
 
 ## Alias, variant, model ID
 
@@ -96,7 +227,7 @@ flowchart TB
     class V3 cpu
 ```
 
-Same alias, three sizes. Lesson 3's rule applies: these are **not the same
+Same alias, three sizes. [Lesson 3](03_model_formats.md)'s rule applies: these are **not the same
 artifact**. Results from one variant do not describe another.
 
 ### How the default variant is chosen
@@ -122,12 +253,12 @@ From observed behavior and the SDK source:
 | Used in this lesson | Steps 2-4 | Step 6 |
 
 The lab's `foundry-local` adapter uses the endpoint, so the benchmark code is
-the same as for llama.cpp (Lesson 11) and cloud (Lesson 12).
+the same as for llama.cpp ([Lesson 12](12_llama_cpp.md)) and cloud ([Lesson 13](13_local_vs_cloud.md)).
 
 ## Step 0: Prepare your PowerShell environment
 
 Open PowerShell in the `local-ai-inference-lab` folder. Foundry Local uses its
-own environment because it pins its own native ONNX Runtime (Lesson 2):
+own environment because it pins its own native ONNX Runtime ([Lesson 2](02_api_vs_runtime_vs_engine.md)):
 
 ```powershell
 py -3.12 -m venv .venv-foundry
@@ -196,7 +327,7 @@ lists the catalog:
 .\.venv-foundry\Scripts\python.exe .\lessons\scripts\foundry_explore.py
 ```
 
-Recorded on the reference machine's **first** run, shortened:
+**Recorded** on the reference machine's **first** run, shortened:
 
 ```text
 1. START - foundry-local-sdk 1.2.4
@@ -226,7 +357,7 @@ Recorded on the reference machine's **first** run, shortened:
 .\.venv-foundry\Scripts\python.exe .\lessons\scripts\foundry_explore.py --register-eps --alias qwen2.5-0.5b
 ```
 
-Recorded output, shortened:
+**Recorded**, shortened:
 
 ```text
 2. EPs - manager.discover_eps():
@@ -257,7 +388,7 @@ Interpret it:
 - **The NPU variant is the default.** If you load `qwen2.5-0.5b` without
   selecting a variant, you request the NPU build.
 - **The NPU variant is the smallest file.** It is quantized for the NPU
-  (Lesson 5), so the three variants are not numerically identical models.
+  ([Lesson 6](06_execution_providers.md)), so the three variants are not numerically identical models.
 - On later runs, the extra variants stayed visible even before re-registering,
   because the EP downloads persist. The run commands in Step 4 still pass
   `--register-eps` so each process has its EPs registered.
@@ -272,7 +403,7 @@ downloads it.
 .\.venv-foundry\Scripts\python.exe .\lessons\scripts\foundry_explore.py --register-eps --alias qwen2.5-0.5b --device GPU --run
 ```
 
-Recorded CPU result, shortened:
+**Recorded** CPU result, shortened:
 
 ```text
    Selected by you: qwen2.5-0.5b-instruct-generic-cpu:4
@@ -285,7 +416,7 @@ Recorded CPU result, shortened:
    Streamed chunks/sec  : 31.8  (chunks are not guaranteed to be tokens)
 ```
 
-Recorded GPU result, shortened:
+**Recorded** GPU result, shortened:
 
 ```text
    Selected by you: qwen2.5-0.5b-instruct-generic-gpu:4
@@ -303,12 +434,14 @@ Interpret it:
 - **The two answers differ.** Different variants are different artifacts
   (Step 3), so their text can differ even at temperature 0.
 - **One run is one sample.** A later CPU run on the same machine recorded
-  TTFT 0.09 s and 139.7 chunks/s. Lesson 6 showed how to measure properly:
+  TTFT 0.09 s and 139.7 chunks/s. [Lesson 9](09_prefill_decode_kv_cache.md) shows how to measure properly:
   repeat, discard a warm-up, and report medians.
 - **Download time is not load time.** The script reports them separately,
   like the lab's `model_load_seconds`.
 
 ### The NPU variant
+
+> **Last verified:** 2026-12-23. Tracked in [FACTS](FACTS.md) as F5 and F6; see [CURRENT_STATE](CURRENT_STATE.md) for changes.
 
 Now run the default NPU variant:
 
@@ -317,7 +450,7 @@ Now run the default NPU variant:
 Write-Host "Exit code: $LASTEXITCODE"
 ```
 
-Recorded on the reference machine:
+**Recorded** on the reference machine:
 
 ```text
 5. RUN - qwen2.5-0.5b-instruct-qnn-npu:1
@@ -330,7 +463,7 @@ The process ended during `model.load()` with no Python error. The exit code
 `python -X faulthandler` reported `Windows fatal exception: stack overflow`
 inside the SDK's native load call.
 
-Treat this the way Lesson 5 treated fallback: **a result, not a detail to
+Treat this the way [Lesson 6](06_execution_providers.md) treated fallback: **a result, not a detail to
 hide.**
 
 | Claim | Classification | Evidence |
@@ -339,9 +472,9 @@ hide.**
 | The variant downloaded | Observed | Cached path |
 | The QNN EP registered in Foundry Local | Runtime-reported | `download_and_register_eps` result |
 | The model ran on the NPU | **Not observed** | Process crashed during load |
-| The NPU cannot run language models | **Unknown** | Lesson 5's separate `onnxruntime-qnn` package ran on this NPU |
+| The NPU cannot run language models | **Unknown** | [Lesson 6](06_execution_providers.md)'s separate `onnxruntime-qnn` package ran on this NPU |
 
-Lesson 9 reproduces the same crash with the Windows ML QNN EP and no Foundry
+[Lesson 10](10_windows_ml.md) reproduces the same crash with the Windows ML QNN EP and no Foundry
 Local, which narrows the cause to the provider package and runtime versions.
 If your NPU run succeeds, compare your versions:
 
@@ -363,7 +496,7 @@ Get-ChildItem "$cache\qwen2.5-0.5b-instruct-generic-cpu-4\v4" | Select-Object Na
 Get-ChildItem "$cache\qwen2.5-0.5b-instruct-qnn-npu-1\v1" | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
 ```
 
-Recorded, model files only:
+**Recorded**, model files only:
 
 | CPU variant | MB | NPU variant | MB |
 |---|---:|---|---:|
@@ -377,16 +510,16 @@ Both folders also contain `genai_config.json` and tokenizer files.
 
 Connect the dots:
 
-- **Both are ONNX GenAI model directories** (Lesson 3). Foundry Local Core
+- **Both are ONNX GenAI model directories** ([Lesson 3](03_model_formats.md)). Foundry Local Core
   orchestrates them like ORT GenAI does.
 - **The CPU variant is one graph** with weights in `model.onnx.data`.
 - **The NPU variant is a pipeline**: embeddings, then separate prefill
-  (`context_ctx`) and decode (`iterator_ctx`) graphs (Lesson 6), then the
+  (`context_ctx`) and decode (`iterator_ctx`) graphs ([Lesson 9](09_prefill_decode_kv_cache.md)), then the
   output layer.
-- **`context_ctx_qnn.bin` is a precompiled EP context** (Lesson 5), so the
+- **`context_ctx_qnn.bin` is a precompiled EP context** ([Lesson 6](06_execution_providers.md)), so the
   HTP graph is not compiled from scratch at every load.
 
-Lesson 6, Step 3 ran this CPU folder directly with ORT GenAI, without Foundry
+[Lesson 9](09_prefill_decode_kv_cache.md), Step 3 runs this CPU folder directly with ORT GenAI, without Foundry
 Local. The model files are reusable; Foundry Local manages them.
 
 ## Step 6: Serve the model to the lab
@@ -398,7 +531,7 @@ endpoint:
 .\.venv-foundry\Scripts\python.exe .\lessons\scripts\foundry_explore.py --register-eps --alias qwen2.5-0.5b --device CPU --run --serve
 ```
 
-Recorded ending:
+**Recorded** ending:
 
 ```text
 6. SERVE - OpenAI-compatible endpoint is running:
@@ -418,8 +551,8 @@ python -m local_ai_lab run --runtime foundry-local --model qwen_0_5b_cpu --workl
 ```
 
 `runtimes` should now report `READY foundry-local`. The `run` record uses the
-same `TimingMetrics` fields as Lesson 6, Step 3, so the two paths can be
-compared in Lesson 12. Note that `execution_device` is still reported as
+same `TimingMetrics` fields that [Lesson 9](09_prefill_decode_kv_cache.md), Step 3 uses, so the two paths can be
+compared in [Lesson 13](13_local_vs_cloud.md). Note that `execution_device` is still reported as
 `unknown / runtime-managed`: the HTTP response does not identify a device.
 
 This step was not recorded on the reference machine. Stop the service with
@@ -435,7 +568,7 @@ For each alias, predict which variant is **selected by default**, and whether
 2. `qwen3-0.6b`
 3. `phi-4-mini`
 
-Recorded answers:
+**Recorded** answers:
 
 | Alias | Variants listed | Default | `--device CPU` |
 |---|---|---|---|
@@ -506,7 +639,7 @@ problem; record it as in Step 4 and try another variant.
 
 ## Completion check
 
-You are ready for Lesson 9 when all of the following are true:
+You are ready for [Lesson 9](09_prefill_decode_kv_cache.md) when all of the following are true:
 
 - you can explain the difference between an alias, a variant, and a model ID;
 - you observed, or can explain, why registering EPs changed the number of
@@ -515,7 +648,8 @@ You are ready for Lesson 9 when all of the following are true:
   TTFT;
 - you can explain why two variants of one alias can give different answers;
 - you can classify an NPU variant that exists but did not run;
-- you can connect the cached NPU files to prefill/decode graphs and EP context;
+- you can point out the NPU variant's separate prompt and token graphs and its
+  precompiled EP context;
   and
 - you know how to expose a loaded model to the lab through the endpoint.
 
@@ -527,5 +661,7 @@ Expected conclusion:
 > listed devices as availability rather than proof, and measure each variant
 > separately.
 
-Lesson 9 goes one layer down to Windows ML, the component that discovered and
-registered these execution providers.
+[Lesson 9](09_prefill_decode_kv_cache.md) uses this lesson's model to open the token loop: what happens during
+TTFT (prefill), what happens while words stream (decode), and the KV cache that
+connects them. [Lesson 10](10_windows_ml.md) then goes one layer down to Windows ML, the component that
+discovered and registered this lesson's execution providers.

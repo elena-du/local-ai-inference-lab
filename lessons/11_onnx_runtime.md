@@ -1,6 +1,38 @@
-# 10 - ONNX Runtime
+# 11 - ONNX Runtime
 
-Lessons 5 and 9 used ONNX Runtime to answer one question: **where** did each
+> **Builds on:** Lessons [6](06_execution_providers.md), [9](09_prefill_decode_kv_cache.md), [10](10_windows_ml.md) · **You need:** `.venv`, the shared model · **Time:** about 45 min
+
+**You are here** (orange = this lesson's layers):
+
+```mermaid
+flowchart LR
+    APP["App"]
+    API["API"]
+    RT["Runtime / engine"]
+    EP["EP / backend"]
+    HW["CPU, GPU, NPU"]
+    MOD["Model files"]
+    APP --> API --> RT --> EP --> HW
+    MOD --> RT
+    classDef here fill:#ffedd5,stroke:#ea580c,color:#431407,stroke-width:3px
+    classDef dim fill:#f3f4f6,stroke:#d1d5db,color:#9ca3af
+    class RT here
+    class APP,API,EP,HW,MOD dim
+```
+
+<details>
+<summary><b>Warm-up: three questions from earlier lessons</b> (answer first, then open)</summary>
+
+1. Name the five stages of the Windows ML EP lifecycle.  
+   *Discover, ready, register, list devices, run.*
+2. Why must `ensure_ready_async()` run in every process?  
+   *Readiness and registration do not persist between processes.*
+3. What does ORT GenAI add on top of ONNX Runtime?  
+   *Tokenization, the token loop, sampling, and KV-cache handling.*
+
+</details>
+
+Lessons [6](06_execution_providers.md) and [10](10_windows_ml.md) used ONNX Runtime to answer one question: **where** did each
 node run? This lesson asks what the session does to your model **before and
 during** `run()`, and what each stage costs.
 
@@ -31,7 +63,7 @@ By the end of this lesson, you should be able to:
    has no token loop.
 
 Steps 1-3 build a small model in memory. Step 4 optionally reads the language
-model downloaded in Lesson 6 or 8.
+model downloaded in [Lesson 9](09_prefill_decode_kv_cache.md) or 8.
 
 ## The session lifecycle
 
@@ -42,7 +74,7 @@ flowchart LR
         direction LR
         L["Load<br/>parse graph"]
         O["Optimize<br/>rewrite graph"]
-        P["Partition<br/>assign EPs<br/>(Lesson 5)"]
+        P["Partition<br/>assign EPs<br/>(Lesson 6)"]
         M["Plan memory<br/>and kernels"]
         L --> O --> P --> M
     end
@@ -145,7 +177,7 @@ same model at every level:
 python .\lessons\scripts\ort_session_lab.py optimize
 ```
 
-Recorded output (Snapdragon X2 Elite, ORT 1.29.0):
+**Recorded** (Snapdragon X2 Elite, ORT 1.29.0):
 
 ```text
 ONNX Runtime 1.29.0 | MLP 3x1024 | batch 64 | CPUExecutionProvider
@@ -181,7 +213,7 @@ Interpret it:
 - **All** changed nothing more here: its layout rewrites target convolutions.
 - **The output was identical** at every level (`max diff 0.0e+00`). The graph
   changed; the result did not.
-- This is the same profile reading as Lesson 5. There it showed **which EP**
+- This is the same profile reading as [Lesson 6](06_execution_providers.md). There it showed **which EP**
   ran each node; here it shows **which nodes** exist after optimization.
 
 > An optimization only applies when the EP supports the result. `FusedGemm` is
@@ -193,7 +225,7 @@ Interpret it:
 python .\lessons\scripts\ort_session_lab.py lifecycle
 ```
 
-Recorded output, two consecutive runs:
+**Recorded**, two consecutive runs:
 
 ```text
 Session creation :    40.42 ms   (load + optimize + assign providers)
@@ -216,7 +248,7 @@ What this shows:
 - **Creation dominates a single request.** If a tool creates a session per
   request, users pay creation every time.
 - **The first run is noisy.** It varied by almost 4 times between runs. Never
-  report it as the steady-state speed; Lesson 6's warm-up rule exists for this
+  report it as the steady-state speed; [Lesson 9](09_prefill_decode_kv_cache.md)'s warm-up rule exists for this
   reason.
 - **Warm runs are stable,** which is why benchmarks report their median.
 
@@ -232,7 +264,7 @@ python .\lessons\scripts\ort_session_lab.py threads
 python .\lessons\scripts\ort_session_lab.py threads --width 2048 --batch 512
 ```
 
-Recorded output:
+**Recorded**:
 
 ```text
 ONNX Runtime 1.29.0 | MLP 3x1024 | batch 64 | CPUExecutionProvider
@@ -270,8 +302,7 @@ default is a reasonable start, not a guaranteed best.
 
 ## Step 4: Read a real language model's signature
 
-This step needs the CPU model from Lesson 6 Step 2 or Lesson 8 Step 4. Load
-only its graph file:
+This step uses the shared model from [Setup](00_setup.md). Load only its graph file:
 
 ```powershell
 $model = "$env:USERPROFILE\.local_ai_lab\cache\models\Microsoft\qwen2.5-0.5b-instruct-generic-cpu-4\v4\model.onnx"
@@ -285,7 +316,7 @@ for x in outs[:3] + [outs[-1]]: print('OUT', x.name, x.type, x.shape)
 "@ | python -
 ```
 
-Recorded output:
+**Recorded**:
 
 ```text
 50 inputs; 49 outputs
@@ -300,7 +331,7 @@ OUT present.0.value tensor(float) ['batch_size', 2, 'total_sequence_length', 64]
 OUT present.23.value tensor(float) ['batch_size', 2, 'total_sequence_length', 64]
 ```
 
-This connects Lessons 3, 5, and 6:
+This connects Lessons [3](03_model_formats.md), [6](06_execution_providers.md), and [9](09_prefill_decode_kv_cache.md):
 
 ```mermaid
 flowchart LR
@@ -334,10 +365,10 @@ Read it:
 - **The KV cache is ordinary tensors.** ORT receives the past keys and values
   as inputs and returns updated ones as outputs. It does not know they are a
   cache.
-- **Shape `[batch, 2, past_len, 64]`** is Lesson 6's formula: 2 KV heads × 64
+- **Shape `[batch, 2, past_len, 64]`** is [Lesson 9](09_prefill_decode_kv_cache.md)'s formula: 2 KV heads × 64
   head size, per layer, per token. 24 layers × K and V = 48 tensors.
 - **`tensor(float)`** means this CPU variant stores its cache in FP32. That
-  answers Lesson 6's open question for this variant: 24 KiB per token.
+  answers [Lesson 9](09_prefill_decode_kv_cache.md)'s open question for this variant: 24 KiB per token.
 - **Symbolic dimensions** such as `sequence_length` allow one graph to serve
   both prefill (many tokens) and decode (one token). The NPU variant in Lesson
   8 needed fixed shapes, so it shipped two graphs instead.
@@ -373,7 +404,7 @@ Predict each answer, then check it with the commands in this lesson.
 4. In Step 4, how many inputs would a 32-layer model with the same structure
    have?
 
-Recorded answers:
+**Recorded** answers:
 
 1. **6.** The saved file already contains the `basic` rewrites, so loading it
    with optimization disabled runs `Gemm, Relu` × 3. Saving optimized graphs
@@ -419,8 +450,7 @@ your result.
 
 ### Step 4 cannot find `model.onnx`
 
-Run Lesson 6 Step 2 or Lesson 8 Step 4 first, or change `$model` to the folder
-printed by `foundry_explore.py`.
+Complete the model step in [Setup](00_setup.md), or change `$model` to your model folder.
 
 ### Step 4 is slow to start
 
@@ -429,7 +459,7 @@ Step 2's session-creation cost at a larger scale.
 
 ## Completion check
 
-You are ready for Lesson 11 when all of the following are true:
+You are ready for [Lesson 12](12_llama_cpp.md) when all of the following are true:
 
 - you can name the stages of session creation and why they are separate from
   `run()`;
@@ -450,5 +480,5 @@ Expected conclusion:
 > graph call on tensors; for a language model, the KV cache is just input and
 > output tensors, and the token loop belongs to a layer above ORT.
 
-Lesson 11 leaves ONNX behind: llama.cpp is a complete LLM engine with its own
+[Lesson 12](12_llama_cpp.md) leaves ONNX behind: llama.cpp is a complete LLM engine with its own
 model format, its own backends, and its own token loop.
