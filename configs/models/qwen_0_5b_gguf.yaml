@@ -1,0 +1,5 @@
+id: qwen2.5-0.5b-instruct-q4_k_m
+family: qwen2.5-0.5b-instruct
+format: GGUF
+quantization: Q4_K_M
+path: null

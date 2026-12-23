@@ -1,0 +1,16 @@
+name: lesson12-local-baseline
+description: >-
+  Lesson 12. Local baseline with medians: the Foundry Local CPU artifact run
+  directly through ORT GenAI. Cloud and other local paths are added with
+  `local_ai_lab run --output results/lesson12.jsonl`.
+comparison_kind: same-task
+output: results/lesson12.jsonl
+samples: 5
+warmups: 1
+experiments:
+  - runtime: ort-genai
+    model: qwen_0_5b_cpu
+    workload: chat
+  - runtime: ort-genai
+    model: qwen_0_5b_cpu
+    workload: structured_json

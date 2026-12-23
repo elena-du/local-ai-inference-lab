@@ -1,0 +1,5 @@
+id: qwen2.5-0.5b-instruct-generic-cpu:4
+family: qwen2.5-0.5b-instruct
+format: ONNX GenAI directory (Foundry Local catalog)
+quantization: catalog-managed; see genai_config.json
+path: ~\.local_ai_lab\cache\models\Microsoft\qwen2.5-0.5b-instruct-generic-cpu-4\v4

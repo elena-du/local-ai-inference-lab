@@ -80,9 +80,11 @@ class OrtGenAIAdapter(InferenceAdapter):
             options["random_seed"] = workload.generation.seed
         params.set_search_options(**options)
         generator = self._og.Generator(self._model, params)
-        generator.append_tokens(input_tokens)
         output: list[int] = []
         started = time.perf_counter()
+        # append_tokens() runs the whole prompt through the model: this is prefill.
+        generator.append_tokens(input_tokens)
+        prefill = time.perf_counter() - started
         first_at: float | None = None
         while not generator.is_done():
             generator.generate_next_token()
@@ -96,10 +98,12 @@ class OrtGenAIAdapter(InferenceAdapter):
             timing=TimingMetrics(
                 model_load_seconds=self._load_seconds,
                 ttft_seconds=first_at - started if first_at else None,
+                prefill_seconds=prefill,
                 decode_seconds=decode,
                 end_to_end_seconds=finished - started,
                 prompt_tokens=len(input_tokens),
                 output_tokens=len(output),
+                prefill_tokens_per_second=len(input_tokens) / prefill if prefill else None,
                 decode_tokens_per_second=len(output) / decode if output and decode else None,
                 total_tokens_per_second=(len(input_tokens) + len(output)) / (finished - started),
             ),

@@ -128,6 +128,8 @@ $env:LOCAL_AI_LAB_FOUNDRY_BASE_URL = "http://127.0.0.1:<reported-port>/v1"
 ```
 
 Use the port reported by the Foundry Local process; do not assume a fixed port.
+`lessons\scripts\foundry_explore.py --run --serve` (Lesson 8) loads a model
+variant and prints this line.
 
 ## Benchmarking
 
@@ -135,6 +137,9 @@ Use the port reported by the Foundry Local process; do not assume a fixed port.
 python -m local_ai_lab benchmark --config configs\benchmarks\default.yaml
 python -m local_ai_lab compare llama-cpp cloud --input results\benchmark.jsonl
 ```
+
+For a ready-made local baseline, `--config lesson12_local` benchmarks the
+Foundry Local CPU model through ORT GenAI (Lesson 12).
 
 Raw JSONL is written before aggregation. The Markdown report keeps load, TTFT, decode, and end-to-end separate and displays correctness checks.
 
